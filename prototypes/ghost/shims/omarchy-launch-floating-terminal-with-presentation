@@ -1,0 +1,10 @@
+#!/bin/bash
+# alc shim. Omarchy opens a floating "presentation" terminal running the given
+# command; here we open the user's own terminal with the user's real
+# environment (the ghost host runs with an isolated HOME/XDG).
+[[ -n ${ALC_REAL_HOME:-} ]] && export HOME=$ALC_REAL_HOME
+for var in XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_DATA_HOME; do
+  real="ALC_REAL_$var"
+  if [[ -n ${!real:-} ]]; then export "$var=${!real}"; else unset "$var"; fi
+done
+exec "${ALC_TERMINAL:-${TERMINAL:-xterm}}" -e "$@"

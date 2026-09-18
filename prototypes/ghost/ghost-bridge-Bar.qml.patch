@@ -1,0 +1,113 @@
+--- om/shell/plugins/bar/Bar.qml	2026-09-18 18:18:36.830599914 -0300
++++ omg/shell/plugins/bar/Bar.qml	2026-09-18 19:35:24.648041336 -0300
+@@ -1182,6 +1182,82 @@
+   // changes land in quick succession, stranding the bar off screen until the
+   // shell restarts. `omarchy-toggle-bar` nudges this after flipping the flag
+   // so the probe re-reads it even when the watch has gone quiet.
++  // --- alc ghost bridge (prototype) -------------------------------------
++  readonly property bool alcGhost: Quickshell.env("ALC_GHOST") === "1"
++  readonly property string alcSnapDir: Quickshell.env("ALC_BRIDGE_DIR")
++  readonly property int alcSnapMs: Number(Quickshell.env("ALC_BRIDGE_MS")) || 1000
++  // Render snapshots at this multiple of the widget's logical size. Widgets
++  // drawn for HiDPI (e.g. 32px pixel art in a 16px box) lose detail at 1x.
++  readonly property real alcSnapScale: Number(Quickshell.env("ALC_BRIDGE_SCALE")) || 1
++  // Only snapshot these widget ids (comma-separated); all widgets when unset.
++  readonly property var alcSnapIds: String(Quickshell.env("ALC_BRIDGE_IDS") || "").split(",").filter(function(id) { return id !== "" })
++
++  function alcButton(item) {
++    if (!item) return null
++    if (typeof item.triggerPress === "function" && typeof item.tooltipText === "string") return item
++    var kids = item.children || []
++    for (var i = 0; i < kids.length; i++) {
++      var found = alcButton(kids[i])
++      if (found) return found
++    }
++    return null
++  }
++
++  function alcWidget(id) {
++    var items = moduleWidgets(id)
++    return items.length ? items[0] : null
++  }
++
++  function alcSnap(id, path) {
++    var item = alcWidget(id)
++    if (!item || item.width < 1 || item.height < 1) return false
++    return item.grabToImage(function(result) { result.saveToFile(path) },
++                            Qt.size(Math.ceil(item.width * alcSnapScale), Math.ceil(item.height * alcSnapScale)))
++  }
++
++  IpcHandler {
++    target: "alc.bridge"
++
++    function text(id: string): string {
++      var btn = root.alcButton(root.alcWidget(id))
++      if (!btn) return JSON.stringify({ text: "", tooltip: "" })
++      return JSON.stringify({ text: String(btn.text || ""), tooltip: String(btn.tooltipText || ""),
++                              "class": btn.active ? "active" : "" })
++    }
++
++    function click(id: string, button: string): string {
++      var widget = root.alcWidget(id)
++      if (!widget) return "unknown"
++      var code = button === "right" ? Qt.RightButton : button === "middle" ? Qt.MiddleButton : Qt.LeftButton
++      var btn = root.alcButton(widget)
++      if (btn) { btn.triggerPress(code); return "ok" }
++      if (typeof widget.toggle === "function") { widget.toggle(); return "ok" }
++      return "no-target"
++    }
++
++    function tooltip(id: string): string {
++      var btn = root.alcButton(root.alcWidget(id))
++      return btn ? String(btn.tooltipText || "") : ""
++    }
++
++    function snap(id: string, path: string): string {
++      return root.alcSnap(id, path) ? "ok" : "fail"
++    }
++  }
++
++  Timer {
++    interval: root.alcSnapMs; repeat: true; running: root.alcSnapDir !== ""
++    onTriggered: {
++      for (var i = 0; i < root.moduleSlots.length; i++) {
++        var slot = root.moduleSlots[i]
++        if (root.alcSnapIds.length && root.alcSnapIds.indexOf(slot ? slot.moduleName : "") === -1) continue
++        if (slot && slot.activeItem && slot.moduleName)
++          root.alcSnap(slot.moduleName, root.alcSnapDir + "/" + slot.moduleName + ".png")
++      }
++    }
++  }
++  // ----------------------------------------------------------------------
++
+   IpcHandler {
+     target: "omarchy.bar"
+ 
+@@ -1240,7 +1316,9 @@
+     // textures — which measures ~150ms against ~20ms to tear down. Parking
+     // keeps the surface alive, so showing is only a margin change.
+     visible: !remapGuard.remapping
+-    exclusionMode: root.barHidden ? ExclusionMode.Ignore : ExclusionMode.Auto
++    exclusionMode: root.barHidden || root.alcGhost ? ExclusionMode.Ignore : ExclusionMode.Auto
++    mask: root.alcGhost ? ghostMask : null
++    Region { id: ghostMask }
+ 
+     ScreenMoveRemap {
+       id: remapGuard
+@@ -1263,13 +1341,14 @@
+ 
+     implicitWidth: root.vertical ? root.barSize : 0
+     implicitHeight: root.vertical ? 0 : root.barSize
+-    color: root.transparent ? "transparent" : root.background
++    color: root.transparent || root.alcGhost ? "transparent" : root.background
+     surfaceFormat.opaque: false
+     WlrLayershell.namespace: "omarchy-bar"
+-    WlrLayershell.layer: WlrLayer.Top
++    WlrLayershell.layer: root.alcGhost ? WlrLayer.Background : WlrLayer.Top
+ 
+     Loader {
+       anchors.fill: parent
++      opacity: root.alcGhost ? 0 : 1
+       sourceComponent: root.vertical ? verticalBar : horizontalBar
+ 
+       // A child of the loader, not a sibling of the sections: an ancestor stays

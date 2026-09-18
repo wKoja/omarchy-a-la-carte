@@ -1,0 +1,34 @@
+#!/bin/bash
+# Start the alc ghost host: Omarchy's shell with an invisible, click-through
+# bar whose widgets are bridged into Waybar (see prototypes/waybar-cffi).
+#
+#   ALC_PROTO        runtime dir (default ~/.local/share/alacarte-proto) holding
+#                    omarchy/ (patched OMARCHY_PATH), home/ (isolated config), shims/
+#   ALC_BRIDGE_IDS   comma-separated widget ids to snapshot
+#   ALC_TERMINAL     terminal used by the terminal shims
+#   ALC_BRIDGE_SCALE render snapshots at this multiple of logical size (2 for HiDPI art)
+set -euo pipefail
+
+proto=${ALC_PROTO:-$HOME/.local/share/alacarte-proto}
+home=$proto/home
+
+# Keep the user's real environment for shims that launch user-facing apps.
+export ALC_REAL_HOME=$HOME
+for var in XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_DATA_HOME; do
+  [[ -n ${!var:-} ]] && export "ALC_REAL_$var=${!var}"
+done
+
+# Isolated config so Omarchy's first-party lock/idle/notifications never see
+# ~/.config/omarchy (see docs/ROADMAP.md, Phase 2 spike notes).
+export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_STATE_HOME=$home/.local/state \
+       XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share
+export OMARCHY_PATH=$proto/omarchy
+export PATH=$proto/shims:$PATH
+export ALC_GHOST=1
+export ALC_BRIDGE_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}/alc
+export ALC_BRIDGE_MS=${ALC_BRIDGE_MS:-25}
+export ALC_BRIDGE_SCALE=${ALC_BRIDGE_SCALE:-1}
+export ALC_BRIDGE_IDS=${ALC_BRIDGE_IDS:-}
+
+mkdir -p "$ALC_BRIDGE_DIR"
+exec qs -p "$OMARCHY_PATH/shell"

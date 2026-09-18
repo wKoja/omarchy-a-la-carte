@@ -1,0 +1,25 @@
+{
+  "name": "alc-test",
+  "layer": "top",
+  "position": "bottom",
+  "height": 26,
+  "modules-left": ["custom/label", "image#alc-workspaces"],
+  "modules-center": ["custom/alc-clock"],
+  "modules-right": ["image#alc-collie", "custom/alc-collie"],
+  "custom/label": { "format": "alc test bar ›" },
+  "custom/alc-clock": {
+    "exec": "timeout 3 qs ipc -n -p <scratch>/omg/shell call alc.bridge text omarchy.clock", "return-type": "json", "interval": 1,
+    "on-click": "timeout 3 qs ipc -n -p <scratch>/omg/shell call alc.bridge click omarchy.clock left", "on-click-right": "timeout 3 qs ipc -n -p <scratch>/omg/shell call alc.bridge click omarchy.clock right"
+  },
+  "custom/alc-collie": {
+    "exec": "timeout 3 qs ipc -n -p <scratch>/omg/shell call alc.bridge text io.github.dpulpeiro.collie", "return-type": "json", "interval": 2,
+    "on-click": "timeout 3 qs ipc -n -p <scratch>/omg/shell call alc.bridge click io.github.dpulpeiro.collie left"
+  },
+  "image#alc-collie": {
+    "path": "<scratch>/spike/snaps/io.github.dpulpeiro.collie.png", "size": 27, "interval": 1,
+    "on-click": "timeout 3 qs ipc -n -p <scratch>/omg/shell call alc.bridge click io.github.dpulpeiro.collie left"
+  },
+  "image#alc-workspaces": {
+    "path": "<scratch>/spike/snaps/omarchy.workspaces.png", "size": 105, "interval": 1
+  }
+}

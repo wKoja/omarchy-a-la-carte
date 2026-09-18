@@ -1,0 +1,31 @@
+#!/bin/bash
+# alc shim for omarchy-notification-send, mapped onto notify-send so the user's
+# own notification daemon (mako, swaync, dunst...) shows it.
+#   [--app-name N] [-g glyph] [-u low|normal|critical] [-i icon] [-t ms] [-r id]
+#   [-p] [--image path] <headline> [description] [--exec program args...]
+# --exec is accepted and ignored: notify-send has no fire-and-forget action.
+set -euo pipefail
+
+args=() glyph="" headline="" description="" have_headline=0
+while (($#)); do
+  case $1 in
+    --app-name) args+=(-a "$2"); shift 2 ;;
+    --app-name=*) args+=(-a "${1#*=}"); shift ;;
+    -g) glyph=$2; shift 2 ;;
+    -u) args+=(-u "$2"); shift 2 ;;
+    -i) args+=(-i "$2"); shift 2 ;;
+    -t) args+=(-t "$2"); shift 2 ;;
+    -r) args+=(-r "$2"); shift 2 ;;
+    -p) args+=(-p); shift ;;
+    --image) args+=(-h "string:image-path:$2"); shift 2 ;;
+    --exec) break ;;
+    *)
+      if ((!have_headline)); then headline=$1; have_headline=1; else description=$1; fi
+      shift
+      ;;
+  esac
+done
+
+[[ -n $headline ]] || { echo "usage: omarchy-notification-send [options] <headline> [description]" >&2; exit 1; }
+[[ -n $glyph ]] && headline="$glyph  $headline"
+exec notify-send "${args[@]}" -- "$headline" ${description:+"$description"}
