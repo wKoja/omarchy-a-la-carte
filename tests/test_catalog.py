@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from conftest import catalog_entry
 from oalc.catalog import Catalog, CatalogError, download
 
 
@@ -57,3 +58,27 @@ def test_download_keeps_old_file_on_bad_payload(tmp_path):
     with pytest.raises(CatalogError):
         download(dest, url="x", opener=lambda url: io.BytesIO(b'{"oops": 1}'))
     assert dest.read_text() == '{"plugins": []}'
+
+
+def test_load_skips_entries_with_unsafe_ids(catalog_data):
+    catalog_data["plugins"] += [
+        catalog_entry(id="../../x"),
+        catalog_entry(id="/tmp/x"),
+        catalog_entry(id="a/b"),
+    ]
+    cat = Catalog.from_json(catalog_data)
+    assert cat.get("../../x") is None
+    assert cat.get("/tmp/x") is None
+    assert cat.get("a/b") is None
+    assert cat.get("acme.weather") is not None
+
+
+def test_load_skips_malformed_entries(catalog_data):
+    catalog_data["plugins"] += [
+        {"name": "No id"},
+        catalog_entry(id="bad.stars", stars="not-a-number"),
+    ]
+    cat = Catalog.from_json(catalog_data)
+    assert cat.get("bad.stars") is None
+    assert cat.get("acme.weather") is not None
+    assert len(cat) == 4

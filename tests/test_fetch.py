@@ -60,6 +60,24 @@ def test_fetch_unknown_commit_cleans_up(tmp_path, upstream):
     assert not dest.exists()
 
 
+def test_fetch_rejects_option_injection_commit(tmp_path, upstream):
+    repo, _, _ = upstream
+    dest = tmp_path / "out"
+    payload = tmp_path / "pwned"
+    with pytest.raises(FetchError):
+        fetch(repo.as_uri(), f"--upload-pack=touch {payload}", dest, schemes=FILE)
+    assert not payload.exists()
+    assert not dest.exists()
+
+
+def test_fetch_rejects_non_hex_commit(tmp_path, upstream):
+    repo, _, _ = upstream
+    dest = tmp_path / "out"
+    with pytest.raises(FetchError):
+        fetch(repo.as_uri(), "not-a-sha!", dest, schemes=FILE)
+    assert not dest.exists()
+
+
 @pytest.mark.parametrize(
     "url",
     ["--upload-pack=touch /tmp/x", "ext::sh -c touch", "file:///tmp/repo", "git@github.com:a/b", "http://x/y"],

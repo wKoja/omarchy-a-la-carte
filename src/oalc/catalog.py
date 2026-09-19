@@ -5,6 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from oalc.manifest import ID_RE
+
 CATALOG_URL = (
     "https://raw.githubusercontent.com/omacom/omarchy-plugin-marketplace/main/site/catalog.json"
 )
@@ -57,7 +59,18 @@ class Catalog:
     def from_json(cls, data: dict) -> "Catalog":
         if not isinstance(data.get("plugins"), list):
             raise CatalogError("catalog has no 'plugins' list")
-        return cls([Entry.from_json(d) for d in data["plugins"]])
+        entries = []
+        for d in data["plugins"]:
+            try:
+                entry = Entry.from_json(d)
+            except (KeyError, TypeError, ValueError):
+                continue
+            # entry.id becomes a path component (staged_dir / entry.id, then
+            # rmtree), so reject anything that isn't a plain manifest-style id.
+            if not isinstance(entry.id, str) or not ID_RE.match(entry.id) or ".." in entry.id:
+                continue
+            entries.append(entry)
+        return cls(entries)
 
     @classmethod
     def load(cls, path: Path) -> "Catalog":
