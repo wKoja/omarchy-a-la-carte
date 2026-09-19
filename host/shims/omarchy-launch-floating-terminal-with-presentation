@@ -1,0 +1,7 @@
+#!/bin/bash
+# oalc stand-in: run a command in the user's terminal and keep the window open
+# until a key is pressed (Omarchy shows a Done/Failed prompt; 130 = Ctrl-C).
+# shellcheck source=_oalc-lib.sh
+. "${BASH_SOURCE[0]%/*}/_oalc-lib.sh"
+# shellcheck disable=SC2016 # expanded by the inner bash, not here
+oalc_in_terminal bash -c "$*"'; code=$?; if ((code != 130)); then echo; read -rsn1 -p "[exit $code] press any key"; fi'

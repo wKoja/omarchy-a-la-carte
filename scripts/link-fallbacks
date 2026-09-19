@@ -1,0 +1,11 @@
+#!/bin/bash
+# Link every Omarchy command without a real stand-in to _fallback.
+# Usage: scripts/link-fallbacks <shim-dir> <omarchy-commands.txt>
+set -euo pipefail
+shims=$1 commands=$2
+[[ -f $shims/_fallback ]] || { echo "link-fallbacks: no _fallback in $shims" >&2; exit 1; }
+while read -r name; do
+  [[ -z $name || $name == \#* ]] && continue
+  [[ -e $shims/$name && ! -L $shims/$name ]] && continue
+  ln -sfn _fallback "$shims/$name"
+done <"$commands"

@@ -1,0 +1,5 @@
+#!/bin/bash
+# oalc stand-in: open the user's terminal, optionally running a command.
+# shellcheck source=_oalc-lib.sh
+. "${BASH_SOURCE[0]%/*}/_oalc-lib.sh"
+oalc_in_terminal "$@"

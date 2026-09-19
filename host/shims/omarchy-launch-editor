@@ -1,0 +1,11 @@
+#!/bin/bash
+# oalc stand-in: open files in $VISUAL/$EDITOR (default nvim), in the user's
+# terminal unless --inline.
+# shellcheck source=_oalc-lib.sh
+. "${BASH_SOURCE[0]%/*}/_oalc-lib.sh"
+editor=${VISUAL:-${EDITOR:-nvim}}
+if [[ ${1:-} == --inline ]]; then
+  shift
+  exec "$editor" "$@"
+fi
+oalc_in_terminal "$editor" "$@"

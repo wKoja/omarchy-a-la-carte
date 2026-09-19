@@ -1,0 +1,5 @@
+#!/bin/bash
+# oalc stand-in: Omarchy samples the wallpaper to pick a legible bar text
+# colour. The ghost bar is invisible, so keep the theme's text colour.
+# Usage: omarchy-bar-text-color <position> <size> <text-color> <background-color> [...]
+printf '%s\n' "${3:-}"

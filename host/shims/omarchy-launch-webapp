@@ -1,0 +1,7 @@
+#!/bin/bash
+# oalc stand-in: Omarchy opens a URL as a Chromium --app window; oalc opens it
+# in the default browser.
+# shellcheck source=_oalc-lib.sh
+. "${BASH_SOURCE[0]%/*}/_oalc-lib.sh"
+[[ -n ${1:-} ]] || { echo "usage: omarchy-launch-webapp <url>" >&2; exit 1; }
+oalc_detach xdg-open "$1"

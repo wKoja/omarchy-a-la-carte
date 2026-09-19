@@ -1,0 +1,3 @@
+#!/bin/bash
+# oalc stand-in: restart the oalc host instead of omarchy-shell.
+exec systemctl --user restart oalc-host.service

@@ -1,0 +1,12 @@
+#!/bin/bash
+# oalc stand-in for Omarchy commands oalc can't provide. At install time every
+# name in omarchy-commands.txt without a real stand-in becomes a symlink here.
+name=${0##*/}
+logger -t oalc "unsupported Omarchy command: $name $*" 2>/dev/null || true
+stamp=${OALC_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$UID}/oalc}/unsupported/$name
+if mkdir -p "${stamp%/*}" 2>/dev/null && [[ ! -e $stamp ]]; then
+  : >"$stamp"
+  notify-send -a oalc "Not available outside Omarchy" "A plugin called $name, which oalc doesn't provide." 2>/dev/null || true
+fi
+echo "oalc: $name is not available outside Omarchy" >&2
+exit 1

@@ -1,0 +1,14 @@
+#!/bin/bash
+# oalc stand-in: open a URL (or the browser) with the user's default browser.
+# Omarchy's --private flag has no portable equivalent and is dropped.
+# shellcheck source=_oalc-lib.sh
+. "${BASH_SOURCE[0]%/*}/_oalc-lib.sh"
+url=""
+for arg in "$@"; do
+  [[ $arg == --private ]] || { url=$arg; break; }
+done
+if [[ -n $url ]]; then
+  oalc_detach xdg-open "$url"
+else
+  oalc_detach gtk-launch "$(xdg-settings get default-web-browser)"
+fi
