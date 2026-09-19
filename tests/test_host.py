@@ -72,6 +72,16 @@ def test_ipc_timeout(paths):
         make_host(paths, FakeRun([(0, subprocess.TimeoutExpired("qs", 3))])).ipc("shell", "ping")
 
 
+def test_systemctl_missing_binary(paths):
+    with pytest.raises(HostError, match="systemctl not found"):
+        make_host(paths, FakeRun([(0, FileNotFoundError())])).start()
+
+
+def test_ipc_missing_binary(paths):
+    with pytest.raises(HostError, match="quickshell"):
+        make_host(paths, FakeRun([(0, FileNotFoundError())])).ipc("shell", "ping")
+
+
 def test_wait_for_plugin_polls_until_enabled(paths):
     listing = lambda enabled: json.dumps([{"id": "acme.x", "enabled": enabled}])
     run = FakeRun([(1, ""), (0, listing(False)), (0, listing(True))])

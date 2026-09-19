@@ -50,7 +50,10 @@ class Host:
 
     def _systemctl(self, *args: str, unit: bool = True, check: bool = True) -> subprocess.CompletedProcess:
         cmd = ["systemctl", "--user", *args] + ([SERVICE] if unit else [])
-        proc = self.run(cmd, capture_output=True, text=True)
+        try:
+            proc = self.run(cmd, capture_output=True, text=True)
+        except FileNotFoundError as exc:
+            raise HostError("systemctl not found") from exc
         if check and proc.returncode != 0:
             raise HostError(f"{' '.join(cmd)} failed: {proc.stderr.strip()} ({JOURNAL_HINT})")
         return proc
@@ -77,6 +80,8 @@ class Host:
             proc = self.run(cmd, capture_output=True, text=True, timeout=3)
         except subprocess.TimeoutExpired as exc:
             raise HostError("the oalc host is not responding") from exc
+        except FileNotFoundError as exc:
+            raise HostError("qs (quickshell) not found; is quickshell installed?") from exc
         out = proc.stdout.strip()
         if proc.returncode != 0 or out.startswith(IPC_FAILURES) or out.startswith("Not ready"):
             raise HostError(f"host IPC {target} {method} failed: {out or proc.stderr.strip() or 'host not running'}")
