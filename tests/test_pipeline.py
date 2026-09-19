@@ -36,8 +36,9 @@ def plugin_repo(tmp_path):
 
 def entry(repo, commit, **over):
     fields = dict(id="acme.weather", name="Weather", description="", kind="Bar widget",
-                  status="Available", repo=repo.as_uri(), commit=commit, verified=True,
-                  install_available=True, install_note="", tags=(), stars=0, builtin=False)
+                  status="Available", repo=repo.as_uri(), version="1.0.0", listing_commit=commit,
+                  upstream_commit=None, upstream_check="", verified=True, install_available=True,
+                  install_note="", tags=(), stars=0, builtin=False)
     fields.update(over)
     return Entry(**fields)
 

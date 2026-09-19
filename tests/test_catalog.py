@@ -4,7 +4,7 @@ import json
 import pytest
 
 from conftest import catalog_entry
-from oalc.catalog import Catalog, CatalogError, download
+from oalc.catalog import Catalog, CatalogError, Entry, download
 
 
 def test_load_parses_entries(catalog_file):
@@ -12,9 +12,18 @@ def test_load_parses_entries(catalog_file):
     assert len(cat) == 4
     e = cat.get("acme.weather")
     assert e.name == "Weather"
-    assert e.commit == "a" * 40
+    assert e.version == "1.0.0"
+    assert e.listing_commit == "a" * 40
+    assert e.newer_commit is None
     assert e.verified is True
     assert e.tags == ("bar", "quickshell")
+
+
+def test_newer_commit_needs_a_passed_check():
+    base = catalog_entry(listingValidatedCommit="a" * 40, upstreamValidatedCommit="b" * 40)
+    assert Entry.from_json(base).newer_commit == "b" * 40
+    assert Entry.from_json({**base, "upstreamCheckStatus": "failed"}).newer_commit is None
+    assert Entry.from_json({**base, "upstreamValidatedCommit": None}).newer_commit is None
 
 
 def test_load_missing_file_raises(tmp_path):

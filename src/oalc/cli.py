@@ -21,7 +21,10 @@ def print_entry(e: Entry) -> None:
     print(f"  kind:     {e.kind}")
     print(f"  status:   {e.status}")
     print(f"  repo:     {e.repo}")
-    print(f"  commit:   {e.commit or 'unknown'} ({'verified' if e.verified else 'unverified'})")
+    print(f"  version:  {e.version or 'unknown'}")
+    print(f"  commit:   {e.listing_commit or 'unknown'} ({'verified' if e.verified else 'unverified'})")
+    if e.newer_commit:
+        print(f"  newer:    {e.newer_commit} (marketplace check: {e.upstream_check}; use --newer)")
     print(f"  tags:     {', '.join(e.tags)}")
     print(f"  stars:    {e.stars}")
     if e.install_note:

@@ -31,7 +31,7 @@ def inspect(entry: Entry, paths: Paths, schemes: tuple[str, ...] = ("https",)) -
     if not entry.install_available:
         raise PipelineError(f"{entry.id} is not installable: {entry.install_note or entry.status}")
     source = paths.sources_dir / entry.id
-    commit = fetch(entry.repo, entry.commit, source, schemes=schemes)
+    commit = fetch(entry.repo, entry.listing_commit, source, schemes=schemes)
     manifest = validate(source)
     if manifest.id != entry.id:
         raise ManifestError(f"manifest id '{manifest.id}' does not match catalog id '{entry.id}'")

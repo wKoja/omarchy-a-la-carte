@@ -24,7 +24,10 @@ class Entry:
     kind: str
     status: str
     repo: str
-    commit: str | None
+    version: str
+    listing_commit: str | None
+    upstream_commit: str | None
+    upstream_check: str
     verified: bool
     install_available: bool
     install_note: str
@@ -41,7 +44,10 @@ class Entry:
             kind=d.get("kind") or "",
             status=d.get("status") or "",
             repo=d.get("repo") or "",
-            commit=d.get("listingValidatedCommit"),
+            version=str(d.get("version") or ""),
+            listing_commit=d.get("listingValidatedCommit"),
+            upstream_commit=d.get("upstreamValidatedCommit"),
+            upstream_check=d.get("upstreamCheckStatus") or "",
             verified=d.get("verificationStatus") == "verified",
             install_available=bool(d.get("installAvailable")),
             install_note=d.get("installNote") or "",
@@ -49,6 +55,17 @@ class Entry:
             stars=int(d.get("stars") or 0),
             builtin=d.get("sourceType") == "builtin",
         )
+
+    @property
+    def newer_commit(self) -> str | None:
+        """A newer upstream commit the marketplace compatibility-checked, if any."""
+        if (
+            self.upstream_commit
+            and self.upstream_commit != self.listing_commit
+            and self.upstream_check == "passed"
+        ):
+            return self.upstream_commit
+        return None
 
 
 class Catalog:
