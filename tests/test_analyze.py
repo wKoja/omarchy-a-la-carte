@@ -1,6 +1,9 @@
-from oalc.analyze import analyze, omarchy_commands
+import struct
+
+from oalc.analyze import analyze, omarchy_commands, pixel_scale, render_route, shimmed_commands
 
 KNOWN = frozenset({"omarchy-notification-send", "omarchy-theme-set", "omarchy-menu", "omarchy-launch-editor"})
+SHIMMED = frozenset({"omarchy-notification-send", "omarchy-launch-editor"})
 
 
 def make(tmp_path, files):
@@ -11,8 +14,8 @@ def make(tmp_path, files):
     return tmp_path
 
 
-def run(tmp_path, files):
-    return analyze(make(tmp_path, files), "acme.x", ("bar-widget",), known_commands=KNOWN)
+def run(tmp_path, files, **kw):
+    return analyze(make(tmp_path, files), "acme.x", ("bar-widget",), known_commands=KNOWN, shimmed=SHIMMED, **kw)
 
 
 def test_bundled_command_list_loads():
@@ -89,3 +92,82 @@ def test_native_and_install_scripts_are_yellow(tmp_path):
     assert r.native_files == ["backend/src/main.rs"]
     assert r.install_scripts == ["install.sh"]
     assert r.grade == "yellow"
+
+
+TEXT_WIDGET = """import QtQuick
+import qs.Ui
+// Mentions Image { and Canvas { in a comment
+BarWidget {
+  id: root
+  property string url: "https://example.com/Image {"
+  Loader { id: panelLoader; source: Qt.resolvedUrl("Panel.qml") }
+  Timer { interval: 1000; running: true }
+  Process { id: proc; stdout: StdioCollector { } }
+  BarIconButton { id: button; text: "X"; onPressed: function(b) { root.toggle() } }
+}
+"""
+
+PIXEL_WIDGET = """BarWidget {
+  BarIconButton {
+    iconComponent: Component {
+      Item {
+        Image { source: Qt.resolvedUrl("assets/cat_" + root.frame + ".png"); smooth: false }
+      }
+    }
+  }
+}
+"""
+
+
+def png(path, width):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", width, width) + b"\x08\x06\x00\x00\x00")
+
+
+def test_single_button_widget_is_text():
+    assert render_route(TEXT_WIDGET) == "text"
+
+
+def test_button_with_pill_is_text():
+    assert render_route("BarWidget { Rectangle { } WidgetButton { } }") == "text"
+
+
+def test_image_widget_is_pixel():
+    assert render_route(PIXEL_WIDGET) == "pixel"
+
+
+def test_two_buttons_are_pixel():
+    assert render_route("BarWidget { Row { WidgetButton { } WidgetButton { } } }") == "pixel"
+
+
+def test_canvas_is_pixel():
+    assert render_route("BarWidget { Canvas { } }") == "pixel"
+
+
+def test_hidpi_assets_render_at_2x(tmp_path):
+    png(tmp_path / "assets/cat_0.png", 32)
+    assert pixel_scale(tmp_path, PIXEL_WIDGET) == 2
+
+
+def test_small_assets_render_at_1x(tmp_path):
+    png(tmp_path / "assets/cat_0.png", 16)
+    assert pixel_scale(tmp_path, PIXEL_WIDGET) == 1
+
+
+def test_analyze_sets_route_for_bar_widgets(tmp_path):
+    png(tmp_path / "assets/cat_0.png", 32)
+    r = run(tmp_path, {"BarWidget.qml": PIXEL_WIDGET}, bar_entry="BarWidget.qml")
+    assert (r.route, r.scale) == ("pixel", 2)
+
+
+def test_analyze_without_bar_entry_has_no_route(tmp_path):
+    r = run(tmp_path, {"BarWidget.qml": TEXT_WIDGET})
+    assert (r.route, r.scale) == (None, 1)
+
+
+def test_shimmed_commands_reads_real_files_only(tmp_path):
+    (tmp_path / "omarchy-shell").write_text("#!/bin/bash\n")
+    (tmp_path / "_fallback").write_text("#!/bin/bash\n")
+    (tmp_path / "omarchy-menu").symlink_to("_fallback")
+    assert shimmed_commands(tmp_path) == frozenset({"omarchy-shell"})
+    assert shimmed_commands(tmp_path / "missing") == frozenset()
