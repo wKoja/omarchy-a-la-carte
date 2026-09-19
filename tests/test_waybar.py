@@ -114,6 +114,17 @@ def test_place_then_unplace_restores_bytes(mode):
     assert unplace(placed, "custom/oalc-x", placement) == CONFIG
 
 
+MULTILINE = '{\n  "modules-left": [\n    "a",\n    "b",\n    "c"\n  ]\n}\n'
+
+
+@pytest.mark.parametrize("mode,anchor", [("after", "b"), ("before", "b"), ("replace", "b")])
+def test_round_trip_multiline(mode, anchor):
+    p = Placement(mode, anchor)
+    placed = place(MULTILINE, "custom/oalc-x", p)
+    assert "custom/oalc-x" in json.loads(placed)["modules-left"]
+    assert unplace(placed, "custom/oalc-x", p) == MULTILINE
+
+
 def test_place_picks_first_bar_or_given_output():
     first = json.loads(place(CONFIG, "cffi/oalc-cat", Placement("replace", "custom/layout")))
     assert first[0]["modules-left"] == ["custom/ws1", "cffi/oalc-cat"]

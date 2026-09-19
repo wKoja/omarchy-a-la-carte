@@ -161,6 +161,8 @@ def unplace(text: str, module: str, placement: Placement) -> str:
     item = modules.items[index]
     if placement.mode == "replace":
         return text[: item.start] + json.dumps(placement.anchor) + text[item.end :]
+    if placement.mode == "before" and index + 1 < len(modules.items):
+        return text[: item.start] + text[modules.items[index + 1].start :]
     if index > 0:
         return text[: modules.items[index - 1].end] + text[item.end :]
     if index + 1 < len(modules.items):
