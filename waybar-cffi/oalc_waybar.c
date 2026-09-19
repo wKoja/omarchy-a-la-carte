@@ -211,6 +211,9 @@ void *wbcffi_init(const wbcffi_init_info *info, const wbcffi_config_entry *confi
   m->socket_path = g_build_filename(runtime_dir, "bridge.sock", NULL);
 
   m->root = GTK_WIDGET(info->get_root_widget(info->obj));
+  // A constant `oalc` class so a user's style.css and oalc.css can style every
+  // oalc module (text and pixel) alike with `.oalc`.
+  gtk_style_context_add_class(gtk_widget_get_style_context(m->root), "oalc");
   m->box = gtk_event_box_new();
   m->image = gtk_image_new();
   gtk_container_add(GTK_CONTAINER(m->box), m->image);

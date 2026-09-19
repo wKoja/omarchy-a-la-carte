@@ -10,7 +10,7 @@ from typing import TextIO
 
 # What Waybar shows while the host is down: nothing (an empty text hides the
 # module), with a class the user's CSS can target.
-DOWN = {"text": "", "tooltip": "oalc host is not running", "class": "oalc-down"}
+DOWN = {"text": "", "tooltip": "oalc host is not running", "class": "oalc oalc-down"}
 BACKOFF_START = 0.5
 BACKOFF_MAX = 5.0
 WHEEL_STEP = 120  # one wheel notch in Qt angleDelta units
@@ -49,7 +49,9 @@ def waybar_line(state: dict) -> str:
         {
             "text": html.escape(str(state.get("text", "")), quote=False),
             "tooltip": html.escape(str(state.get("tooltip", "")), quote=False),
-            "class": str(state.get("class", "")),
+            # A constant `oalc` class alongside the widget's own state class, so a
+            # user's style.css and oalc.css can style every oalc module with `.oalc`.
+            "class": ("oalc " + str(state.get("class", ""))).strip(),
         },
         ensure_ascii=False,
     )

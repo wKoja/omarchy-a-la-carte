@@ -19,8 +19,12 @@ from oalc.paths import Paths
 MODULE_LISTS = ("modules-left", "modules-center", "modules-right")
 CONFIG_NAMES = ("config.jsonc", "config")
 CSS_IMPORT = '@import "oalc.css";\n'
-OALC_CSS = """/* Managed by oalc; rewritten on every install. Style oalc modules in your own
-   style.css, e.g. #custom-oalc-weather-radar. */
+OALC_CSS = """/* Managed by oalc; rewritten on every install. Every oalc module carries the
+   `oalc` class. Override this in your own style.css to match your theme, e.g.
+   #custom-oalc-weather-radar or .oalc { padding: 2px 12px; border: ...; }. */
+.oalc {
+    padding: 0 8px;
+}
 .oalc-down {
     opacity: 0.4;
 }

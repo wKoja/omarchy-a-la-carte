@@ -148,7 +148,9 @@ def test_add_edits_config_and_css_with_backups(env):
     assert (env.paths.waybar / "config.oalc-20260918-200000").read_text() == CONFIG
     assert (env.paths.waybar / "style.css").read_text() == '@import "oalc.css";\n' + STYLE
     assert json.loads((env.paths.waybar / "oalc.json").read_text()) == {"custom/oalc-radar": {"exec": "x"}}
-    assert ".oalc-down" in (env.paths.waybar / "oalc.css").read_text()
+    css = (env.paths.waybar / "oalc.css").read_text()
+    assert ".oalc-down" in css
+    assert ".oalc {" in css and "padding" in css
     assert '+        "include"' in env.out.getvalue()
 
 

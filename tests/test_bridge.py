@@ -45,7 +45,11 @@ def fake_run(answers):
 
 def test_waybar_line_escapes_markup():
     line = waybar_line({"id": "a", "text": "<b>&</b>", "tooltip": "1 < 2", "class": "active"})
-    assert json.loads(line) == {"text": "&lt;b&gt;&amp;&lt;/b&gt;", "tooltip": "1 &lt; 2", "class": "active"}
+    assert json.loads(line) == {"text": "&lt;b&gt;&amp;&lt;/b&gt;", "tooltip": "1 &lt; 2", "class": "oalc active"}
+
+
+def test_waybar_line_class_is_oalc_when_state_has_none():
+    assert json.loads(waybar_line({"text": "x"}))["class"] == "oalc"
 
 
 def test_watch_relays_states_then_reports_down(tmp_path):
@@ -55,8 +59,8 @@ def test_watch_relays_states_then_reports_down(tmp_path):
     watch(tmp_path / "s", "a", out=out, sleep=sleeps.append, keep_going=lambda: not sleeps)
     assert host.requests == [{"op": "watch", "id": "a"}]
     assert [json.loads(line) for line in out.getvalue().splitlines()] == [
-        {"text": "1", "tooltip": "t", "class": ""},
-        {"text": "2", "tooltip": "", "class": "active"},
+        {"text": "1", "tooltip": "t", "class": "oalc"},
+        {"text": "2", "tooltip": "", "class": "oalc active"},
         DOWN,
     ]
     assert sleeps == [0.5]
