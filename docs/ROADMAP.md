@@ -1,5 +1,8 @@
 # Omarchy a la Carte: roadmap
 
+> Superseded for v0.1 by `docs/superpowers/specs/2026-09-18-oalc-v0.1-design.md` and its plan.
+> Kept for the spike results and later-phase ideas.
+
 Goal: a regular Arch user (Hyprland, maybe Waybar/mako/hyprlock, no Omarchy) can
 browse plugins.omarchy.org, pick a plugin, and run it, with a single CLI (`alc`)
 doing the fetching, stripping, and installing.
