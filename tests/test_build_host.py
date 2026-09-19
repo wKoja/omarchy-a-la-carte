@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -27,3 +28,37 @@ def test_build_host_applies_patches(tmp_path):
     assert "omarchy.notifications" in (out / "config/omarchy/shell.json").read_text()
     assert (out / "LICENSE").is_file()
     assert (out / "UPSTREAM").read_text().split()[1] == "8675600e9ea0c6b6011de378b0625172b9cfdd46"
+
+
+def test_build_host_reports_patch_failure(tmp_path):
+    # A copy of the repo's build-host + host/, so a bad patch can be added
+    # without touching the real one.
+    repo = tmp_path / "repo"
+    shutil.copytree(ROOT / "scripts", repo / "scripts")
+    shutil.copytree(ROOT / "host", repo / "host")
+    (repo / "host/patches/99-bad.patch").write_text(
+        "diff --git a/shell/shell.qml b/shell/shell.qml\n"
+        "index 0000000..1111111 100644\n"
+        "--- a/shell/shell.qml\n"
+        "+++ b/shell/shell.qml\n"
+        "@@ -1,3 +1,3 @@\n"
+        " this context line does not exist in shell.qml\n"
+        "-neither does this one\n"
+        "+so git apply must reject this patch\n"
+        " nor this one\n"
+    )
+    out = tmp_path / "out"
+    proc = subprocess.run([repo / "scripts/build-host", out], capture_output=True, text=True)
+    assert proc.returncode != 0
+    assert "99-bad.patch does not apply" in proc.stderr
+    assert not out.exists()
+
+
+def test_build_host_refuses_existing_out_without_upstream(tmp_path):
+    out = tmp_path / "host"
+    out.mkdir()
+    (out / "not-a-build-output").write_text("keep me")
+    proc = subprocess.run([ROOT / "scripts/build-host", out], capture_output=True, text=True)
+    assert proc.returncode != 0
+    assert (out / "not-a-build-output").read_text() == "keep me"
+    assert not (out / "UPSTREAM").exists()

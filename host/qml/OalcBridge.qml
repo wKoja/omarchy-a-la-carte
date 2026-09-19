@@ -28,6 +28,9 @@ Item {
   property var watchers: []
   // One anchor proxy per bar window: [{ window, item }].
   property var proxies: []
+  // Grabs in flight, keyed by module name: skip a module until its previous
+  // grab's callback has run, so piled-up grabs can't race each other.
+  property var frameInFlight: ({})
 
   // The widget's primary button: the first descendant that behaves like a
   // WidgetButton/BarIconButton (triggerPress + tooltipText).
@@ -85,28 +88,37 @@ Item {
       send(sock, { ok: false, error: "bad-json" })
       return
     }
+    if (typeof req !== "object" || req === null || Array.isArray(req)) {
+      send(sock, { ok: false, error: "bad-json" })
+      return
+    }
     var id = String(req.id || "")
-    if (req.op === "watch") {
-      var state = JSON.stringify(widgetState(id))
-      sock.watchId = id
-      sock.lastSent = state
-      if (watchers.indexOf(sock) === -1) watchers = watchers.concat([sock])
-      sock.write(state + "\n")
-      sock.flush()
-    } else if (req.op === "click") {
-      send(sock, click(id, String(req.button || "left"), req.x, String(req.monitor || "")))
-    } else if (req.op === "scroll") {
-      var btn = findButton(widget(id, ""))
-      if (btn && typeof btn.wheelMoved === "function") {
-        btn.wheelMoved(Number(req.delta) || 0)
-        send(sock, { ok: true })
+    try {
+      if (req.op === "watch") {
+        var state = JSON.stringify(widgetState(id))
+        sock.watchId = id
+        sock.lastSent = state
+        if (watchers.indexOf(sock) === -1) watchers = watchers.concat([sock])
+        sock.write(state + "\n")
+        sock.flush()
+      } else if (req.op === "click") {
+        send(sock, click(id, String(req.button || "left"), req.x, String(req.monitor || "")))
+      } else if (req.op === "scroll") {
+        var btn = findButton(widget(id, ""))
+        if (btn && typeof btn.wheelMoved === "function") {
+          btn.wheelMoved(Number(req.delta) || 0)
+          send(sock, { ok: true })
+        } else {
+          send(sock, { ok: false, error: "no-target" })
+        }
+      } else if (req.op === "tooltip") {
+        send(sock, { tooltip: widgetState(id).tooltip })
       } else {
-        send(sock, { ok: false, error: "no-target" })
+        send(sock, { ok: false, error: "unknown-op" })
       }
-    } else if (req.op === "tooltip") {
-      send(sock, { tooltip: widgetState(id).tooltip })
-    } else {
-      send(sock, { ok: false, error: "unknown-op" })
+    } catch (e) {
+      console.warn("oalc bridge: " + req.op + " failed: " + e)
+      send(sock, { ok: false, error: "internal" })
     }
   }
 
@@ -137,13 +149,17 @@ Item {
       if (proxies[i].window === win && proxies[i].item) return proxies[i].item
     }
     var item = proxyComponent.createObject(win.contentItem)
-    proxies = proxies.filter(function(p) { return p.window !== win }).concat([{ window: win, item: item }])
+    // Drop this window's stale entry and any entry left behind by a window
+    // that's since been destroyed.
+    proxies = proxies.filter(function(p) { return p.window && p.window !== win }).concat([{ window: win, item: item }])
     return item
   }
 
   // Panels anchor to an item in the ghost bar, which sits where Omarchy's
   // layout put the widget, not where the Waybar module is. Move a proxy item
-  // to the clicked x and point the widget's panels at it.
+  // to the clicked x and point the widget's panels at it. The proxy is not
+  // reset between clicks: it intentionally stays at the last clicked x until
+  // the widget is clicked again.
   function anchorAt(item, x) {
     var win = item.QsWindow ? item.QsWindow.window : null
     if (!win || !win.contentItem) return
@@ -168,7 +184,8 @@ Item {
   // `item`. Only anchors that point into the widget itself are moved, so
   // tooltips inside a panel keep their own anchors.
   function retarget(obj, item, proxy, depth, seen) {
-    if (!obj || depth > 8 || seen.indexOf(obj) !== -1) return
+    if (!obj || typeof obj !== "object") return
+    if (depth > 8 || seen.indexOf(obj) !== -1) return
     seen.push(obj)
     if (obj !== proxy && ("anchorItem" in obj) && obj.anchorItem && inside(obj.anchorItem, item, proxy)) {
       try {
@@ -192,12 +209,16 @@ Item {
       var sock = watchers[i]
       if (!sock || sock.connected !== true) continue
       alive.push(sock)
-      var id = sock.watchId
-      if (!(id in states)) states[id] = JSON.stringify(widgetState(id))
-      if (sock.lastSent !== states[id]) {
-        sock.lastSent = states[id]
-        sock.write(states[id] + "\n")
-        sock.flush()
+      try {
+        var id = sock.watchId
+        if (!(id in states)) states[id] = JSON.stringify(widgetState(id))
+        if (sock.lastSent !== states[id]) {
+          sock.lastSent = states[id]
+          sock.write(states[id] + "\n")
+          sock.flush()
+        }
+      } catch (e) {
+        console.warn("oalc bridge: push to " + sock.watchId + " failed: " + e)
       }
     }
     if (alive.length !== watchers.length) watchers = alive
@@ -209,14 +230,21 @@ Item {
     for (var i = 0; i < slots.length; i++) {
       var slot = slots[i]
       if (!slot || !slot.activeItem || !slot.entry || slot.entry.oalcRender !== "pixel") continue
-      if (done[slot.moduleName]) continue
-      done[slot.moduleName] = true
+      // const, not var: each iteration needs its own binding, since
+      // grabToImage's callback captures it and runs later.
+      const name = slot.moduleName
+      if (done[name]) continue
+      done[name] = true
+      if (root.frameInFlight[name]) continue
       var item = slot.activeItem
       if (item.width < 1 || item.height < 1) continue
       var scale = Number(slot.entry.oalcScale) || 1
-      var path = root.runtimeDir + "/" + slot.moduleName + ".png"
-      item.grabToImage(function(result) { result.saveToFile(path) },
-                       Qt.size(Math.ceil(item.width * scale), Math.ceil(item.height * scale)))
+      const path = root.runtimeDir + "/" + name + ".png"
+      root.frameInFlight[name] = true
+      item.grabToImage(function(result) {
+        root.frameInFlight[name] = false
+        result.saveToFile(path)
+      }, Qt.size(Math.ceil(item.width * scale), Math.ceil(item.height * scale)))
     }
   }
 

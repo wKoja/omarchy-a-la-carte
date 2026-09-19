@@ -11,6 +11,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 read -r repo commit < <(grep -v '^#' "$root/host/UPSTREAM")
+[[ -n $repo && -n $commit ]] || { echo "build-host: $root/host/UPSTREAM must be '<repo> <commit>'" >&2; exit 1; }
 
 case ${1:-} in
   --check) out="" ;;
@@ -42,8 +43,9 @@ cp "$root/host/defaults/shell.json" "$host/config/omarchy/shell.json"
 cp "$root/host/qml/OalcBridge.qml" "$host/shell/plugins/bar/OalcBridge.qml"
 
 for patch in "$root"/host/patches/*.patch; do
-  if ! (cd "$host" && git apply --check "$patch" 2>/dev/null); then
+  if ! err=$(cd "$host" && git apply --check "$patch" 2>&1); then
     echo "build-host: $(basename "$patch") does not apply to $commit" >&2
+    echo "$err" >&2
     exit 1
   fi
   (cd "$host" && git apply "$patch")
@@ -54,7 +56,16 @@ if [[ -z $out ]]; then
   echo "build-host: all patches apply to $commit"
   exit 0
 fi
-rm -rf "$out"
+# Refuse to blow away a directory that isn't a previous build's output, and
+# build into a sibling first so a failure partway through never leaves $out
+# missing or half-written.
+if [[ -e $out && ! -f $out/UPSTREAM ]]; then
+  echo "build-host: $out exists and isn't a previous build (no UPSTREAM file); refusing to replace it" >&2
+  exit 1
+fi
+rm -rf "$out.new"
 mkdir -p "$(dirname "$out")"
-cp -r "$host" "$out"
+cp -r "$host" "$out.new"
+rm -rf "$out"
+mv "$out.new" "$out"
 echo "build-host: built $out"
