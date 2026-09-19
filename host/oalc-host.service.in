@@ -6,7 +6,10 @@ After=graphical-session.target
 [Service]
 EnvironmentFile=-%t/oalc/host.env
 ExecStart=@LIBDIR@/oalc-host
-Restart=on-failure
+# Restart on any exit except an explicit `oalc host stop` / `systemctl stop`.
+# on-failure would miss a SIGTERM (`systemctl kill`), which systemd counts as a
+# clean exit, so the host would not come back from a kill.
+Restart=always
 RestartSec=2
 
 [Install]
