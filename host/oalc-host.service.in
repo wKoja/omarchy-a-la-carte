@@ -1,0 +1,13 @@
+[Unit]
+Description=oalc host: Omarchy shell plugins for Waybar
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+EnvironmentFile=-%t/oalc/host.env
+ExecStart=@LIBDIR@/oalc-host
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

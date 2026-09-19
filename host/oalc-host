@@ -1,0 +1,17 @@
+#!/bin/bash
+# Start the oalc host: Omarchy's shell with a ghost bar whose widgets are
+# bridged into Waybar. Run by oalc-host.service; its environment comes from
+# $XDG_RUNTIME_DIR/oalc/host.env, written by `oalc host start|restart`.
+# OALC_HOST_DIR / OALC_SHIM_DIR override the installed locations (smoke tests).
+set -euo pipefail
+
+lib=$(dirname "$(readlink -f "$0")")
+prefix=$(dirname "$(dirname "$lib")")
+export OMARCHY_PATH=${OALC_HOST_DIR:-$prefix/share/oalc/host}
+export PATH=${OALC_SHIM_DIR:-$lib/shims}:$PATH
+export OALC_GHOST=1
+export OALC_RUNTIME_DIR=${OALC_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$UID}/oalc}
+
+mkdir -p "$OALC_RUNTIME_DIR"
+rm -f "$OALC_RUNTIME_DIR/bridge.sock"
+exec qs -p "$OMARCHY_PATH/shell"
