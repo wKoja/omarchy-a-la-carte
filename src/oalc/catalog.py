@@ -1,0 +1,99 @@
+import json
+import os
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+CATALOG_URL = (
+    "https://raw.githubusercontent.com/omacom/omarchy-plugin-marketplace/main/site/catalog.json"
+)
+
+
+class CatalogError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Entry:
+    id: str
+    name: str
+    description: str
+    kind: str
+    status: str
+    repo: str
+    commit: str | None
+    verified: bool
+    install_available: bool
+    install_note: str
+    tags: tuple[str, ...]
+    stars: int
+    builtin: bool
+
+    @classmethod
+    def from_json(cls, d: dict) -> "Entry":
+        return cls(
+            id=d["id"],
+            name=d.get("name") or d["id"],
+            description=d.get("description") or "",
+            kind=d.get("kind") or "",
+            status=d.get("status") or "",
+            repo=d.get("repo") or "",
+            commit=d.get("listingValidatedCommit"),
+            verified=d.get("verificationStatus") == "verified",
+            install_available=bool(d.get("installAvailable")),
+            install_note=d.get("installNote") or "",
+            tags=tuple(d.get("tags") or ()),
+            stars=int(d.get("stars") or 0),
+            builtin=d.get("sourceType") == "builtin",
+        )
+
+
+class Catalog:
+    def __init__(self, entries: list[Entry]):
+        self._entries = {e.id: e for e in entries}
+
+    @classmethod
+    def from_json(cls, data: dict) -> "Catalog":
+        if not isinstance(data.get("plugins"), list):
+            raise CatalogError("catalog has no 'plugins' list")
+        return cls([Entry.from_json(d) for d in data["plugins"]])
+
+    @classmethod
+    def load(cls, path: Path) -> "Catalog":
+        if not path.exists():
+            raise CatalogError(f"no catalog at {path}; run 'oalc catalog update' first")
+        return cls.from_json(json.loads(path.read_text()))
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def get(self, plugin_id: str) -> Entry | None:
+        return self._entries.get(plugin_id)
+
+    def search(self, query: str = "", kind: str | None = None) -> list[Entry]:
+        q = query.lower()
+        hits = [
+            e
+            for e in self._entries.values()
+            if not e.builtin
+            and (kind is None or e.kind.lower() == kind.lower())
+            and (
+                q in e.id.lower()
+                or q in e.name.lower()
+                or q in e.description.lower()
+                or any(q == t.lower() for t in e.tags)
+            )
+        ]
+        return sorted(hits, key=lambda e: (-e.stars, e.id))
+
+
+def download(dest: Path, url: str = CATALOG_URL, opener: Callable = urllib.request.urlopen) -> Catalog:
+    with opener(url) as resp:
+        raw = resp.read()
+    catalog = Catalog.from_json(json.loads(raw))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".tmp")
+    tmp.write_bytes(raw)
+    os.replace(tmp, dest)
+    return catalog

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Regenerate src/oalc/data/omarchy-commands.txt from the bin/ dir of the
+# Omarchy commit pinned in host/UPSTREAM (or of the ref given).
+# Usage: scripts/update-omarchy-commands [ref]
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+read -r repo pinned < <(grep -v '^#' "$root/host/UPSTREAM")
+ref=${1:-$pinned}
+out=$root/src/oalc/data/omarchy-commands.txt
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+git init -q "$tmp/omarchy"
+git -C "$tmp/omarchy" remote add origin "$repo"
+git -C "$tmp/omarchy" fetch -q --depth 1 --filter=blob:none origin "$ref"
+sha=$(git -C "$tmp/omarchy" rev-parse FETCH_HEAD)
+{
+  echo "# $repo@$sha"
+  git -C "$tmp/omarchy" ls-tree --name-only FETCH_HEAD bin/ | sed 's#^bin/##' | grep '^omarchy-' | sort
+} >"$out"
+echo "wrote $(grep -vc '^#' "$out") commands to $out"

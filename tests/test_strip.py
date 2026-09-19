@@ -1,0 +1,69 @@
+import json
+
+import pytest
+
+from oalc.strip import rewrite_text, strip
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ('home + "/.config/omarchy/plugins/x"', 'home + "/.config/oalc/plugins/x"'),
+        ("~/.config/omarchy", "~/.config/oalc"),
+        ("$HOME/.local/state/omarchy/current/theme/colors.toml", "$HOME/.local/state/oalc/current/theme/colors.toml"),
+        ("${XDG_DATA_HOME:-$HOME/.local/share/omarchy}", "${XDG_DATA_HOME:-$HOME/.local/share/oalc}"),
+        (".config/omarchy-extras", ".config/omarchy-extras"),
+        ("OMARCHY_PATH", "OMARCHY_PATH"),
+    ],
+)
+def test_rewrite_text(before, after):
+    assert rewrite_text(before)[0] == after
+
+
+def write_plugin(tmp_path, manifest_extra=None, files=None):
+    manifest = {"schemaVersion": 1, "id": "acme.x", "name": "X", "version": "1",
+                "kinds": ["service"], "entryPoints": {"service": "Service.qml"}}
+    manifest.update(manifest_extra or {})
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    for rel, text in (files or {"Service.qml": "Item {}\n"}).items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    return tmp_path
+
+
+def test_strip_rewrites_code_files_only(tmp_path):
+    plugin = write_plugin(
+        tmp_path,
+        files={
+            "Service.qml": 'property string d: home + "/.config/omarchy/plugins"\n',
+            "README.md": "Lives in ~/.config/omarchy/plugins\n",
+            ".git/config": "path = .config/omarchy\n",
+        },
+    )
+    result = strip(plugin)
+    assert result.rewrites == {"Service.qml": 1}
+    assert "oalc" in (plugin / "Service.qml").read_text()
+    assert "omarchy" in (plugin / "README.md").read_text()
+    assert "omarchy" in (plugin / ".git/config").read_text()
+
+
+def test_strip_removes_omarchy_manifest_keys(tmp_path):
+    plugin = write_plugin(tmp_path, {"omarchy": {"clonedFrom": "omarchy.clock"}})
+    result = strip(plugin)
+    assert result.removed_manifest_keys == ["omarchy"]
+    assert "omarchy" not in json.loads((plugin / "manifest.json").read_text())
+
+
+def test_strip_is_idempotent(tmp_path):
+    plugin = write_plugin(tmp_path, {"omarchy": {}}, {"Service.qml": "~/.config/omarchy\n"})
+    strip(plugin)
+    again = strip(plugin)
+    assert again.rewrites == {}
+    assert again.removed_manifest_keys == []
+
+
+def test_strip_skips_binary_files(tmp_path):
+    plugin = write_plugin(tmp_path)
+    (plugin / "blob.json").write_bytes(b"\xff\xfe.config/omarchy")
+    assert strip(plugin).rewrites == {}

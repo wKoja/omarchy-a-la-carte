@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+src/oalc/_prefix.py
+waybar-cffi/*.so
+waybar-cffi/test_config
