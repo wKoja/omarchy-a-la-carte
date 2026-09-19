@@ -1,0 +1,93 @@
+diff --git a/shell/Commons/Color.qml b/shell/Commons/Color.qml
+index 54163a4..f77c15e 100644
+--- a/shell/Commons/Color.qml
++++ b/shell/Commons/Color.qml
+@@ -14,7 +14,9 @@ QtObject {
+ 
+   readonly property string home: Quickshell.env("HOME")
+   readonly property string stateHome: home + "/.local/state"
+-  readonly property string currentThemePath: stateHome + "/omarchy/current/theme"
++  readonly property string oalcConfigDir: Quickshell.env("OALC_CONFIG_DIR") || home + "/.config/oalc"
++  readonly property string oalcStateDir: Quickshell.env("OALC_STATE_DIR") || stateHome + "/oalc"
++  readonly property string currentThemePath: oalcStateDir + "/current/theme"
+ 
+   property color foreground: "#cacccc"
+   property color background: "#101315"
+@@ -241,7 +243,7 @@ QtObject {
+   // CLI takes effect live without restarting the shell; absent by default.
+   property FileView userShellFile: FileView {
+     id: userShellFile
+-    path: root.home + "/.config/omarchy/shell.toml"
++    path: root.oalcConfigDir + "/shell.toml"
+     watchChanges: true
+     printErrors: false
+     onLoaded: root.loadUserShell(text())
+diff --git a/shell/Commons/Style.qml b/shell/Commons/Style.qml
+index ec61252..e059f79 100644
+--- a/shell/Commons/Style.qml
++++ b/shell/Commons/Style.qml
+@@ -500,7 +500,7 @@ QtObject {
+   // reloads its config when sourced files change, then hyprctl reflects
+   // the new effective value.
+   property FileView windowNoGapsToggle: FileView {
+-    path: Quickshell.env("HOME") + "/.local/state/omarchy/toggles/hypr/window-no-gaps.lua"
++    path: (Quickshell.env("OALC_STATE_DIR") || Quickshell.env("HOME") + "/.local/state/oalc") + "/toggles/hypr/window-no-gaps.lua"
+     watchChanges: true
+     printErrors: false
+     onFileChanged: refreshTimer.restart()
+diff --git a/shell/plugins/bar/Bar.qml b/shell/plugins/bar/Bar.qml
+index be9fece..b99c0ee 100644
+--- a/shell/plugins/bar/Bar.qml
++++ b/shell/plugins/bar/Bar.qml
+@@ -41,7 +41,8 @@ Item {
+   property bool barHidden: false
+   property string home: Quickshell.env("HOME")
+   property string stateHome: home + "/.local/state"
+-  property string omarchyConfigDir: home + "/.config/omarchy"
++  property string omarchyConfigDir: Quickshell.env("OALC_CONFIG_DIR") || home + "/.config/oalc"
++  property string oalcStateDir: Quickshell.env("OALC_STATE_DIR") || stateHome + "/oalc"
+   property var fallbackBarConfig: ({
+     position: "top",
+     transparent: false,
+@@ -1168,11 +1169,11 @@ Item {
+   Process {
+     id: barHiddenProbe
+     running: true
+-    command: ["bash", "-c", "[[ -f $HOME/.local/state/omarchy/toggles/bar-off ]] && echo yes || echo no"]
++    command: ["bash", "-c", "[[ -f ${OALC_STATE_DIR:-$HOME/.local/state/oalc}/toggles/bar-off ]] && echo yes || echo no"]
+     stdout: SplitParser { onRead: function(line) { root.barHidden = String(line).trim() === "yes" } }
+   }
+   FileView {
+-    path: root.home + "/.local/state/omarchy/toggles"
++    path: root.oalcStateDir + "/toggles"
+     watchChanges: true
+     printErrors: false
+     onFileChanged: barHiddenProbe.running = true
+diff --git a/shell/services/PluginRegistry.qml b/shell/services/PluginRegistry.qml
+index e8b8ad3..a1356a2 100644
+--- a/shell/services/PluginRegistry.qml
++++ b/shell/services/PluginRegistry.qml
+@@ -8,7 +8,7 @@ QtObject {
+   id: registry
+ 
+   property string home: Quickshell.env("HOME")
+-  property string pluginsDir: home + "/.config/omarchy/plugins"
++  property string pluginsDir: (Quickshell.env("OALC_CONFIG_DIR") || home + "/.config/oalc") + "/plugins"
+ 
+   // Set by shell.qml at startup so we can also scan bundled first-party plugins.
+   property string firstPartyDir: ""
+diff --git a/shell/shell.qml b/shell/shell.qml
+index 8208062..36928fd 100644
+--- a/shell/shell.qml
++++ b/shell/shell.qml
+@@ -29,7 +29,9 @@ ShellRoot {
+   readonly property string shellPath: omarchyPath + "/shell"
+   readonly property string firstPartyPluginsDir: shellPath + "/plugins"
+   readonly property string defaultsPath: omarchyPath + "/config/omarchy/shell.json"
+-  readonly property string userConfigPath: home + "/.config/omarchy/shell.json"
++  // oalc: the host keeps its config under OALC_CONFIG_DIR (set by oalc-host).
++  readonly property string oalcConfigDir: Quickshell.env("OALC_CONFIG_DIR") || home + "/.config/oalc"
++  readonly property string userConfigPath: oalcConfigDir + "/shell.json"
+ 
+   // Bundled fallback so the shell can start even when the default shell.json is
+   // missing or unreadable. The bar config here mirrors the on-disk defaults

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "idle": {
+    "screensaver": 0,
+    "lock": 0
+  },
+  "bar": {
+    "position": "top",
+    "transparent": true,
+    "layout": {
+      "left": [],
+      "center": [],
+      "right": []
+    }
+  },
+  "plugins": [],
+  "disabledPlugins": [
+    "omarchy.lock",
+    "omarchy.idle",
+    "omarchy.notifications",
+    "omarchy.polkit",
+    "omarchy.osd",
+    "omarchy.nightlight",
+    "omarchy.battery",
+    "omarchy.background",
+    "omarchy.reminders",
+    "omarchy.dropbox",
+    "omarchy.agents",
+    "omarchy.media"
+  ]
+}

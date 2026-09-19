@@ -1,0 +1,17 @@
+diff --git a/shell/plugins/bar/Bar.qml b/shell/plugins/bar/Bar.qml
+index 86f20e0..5289aca 100644
+--- a/shell/plugins/bar/Bar.qml
++++ b/shell/plugins/bar/Bar.qml
+@@ -1183,6 +1183,12 @@ Item {
+     onFileChanged: barHiddenProbe.running = true
+   }
+ 
++  // oalc: serves ghost-bar widgets to Waybar (socket, frames, clicks).
++  OalcBridge {
++    bar: root
++    enabled: root.oalcGhost
++  }
++
+   // The directory watch can permanently stop delivering events after flag
+   // changes land in quick succession, stranding the bar off screen until the
+   // shell restarts. `omarchy-toggle-bar` nudges this after flipping the flag

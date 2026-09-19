@@ -1,0 +1,60 @@
+#!/bin/bash
+# Build the oalc host: Omarchy's shell at the commit pinned in host/UPSTREAM,
+# plus oalc's bridge, defaults and patches.
+#
+#   scripts/build-host <out-dir>   build into <out-dir> (replaced if it exists)
+#   scripts/build-host --check     only check that the patches apply to the pin
+#
+# OALC_OMARCHY_SRC=<dir> uses an existing checkout of the pinned commit instead
+# of fetching it (offline builds; the PKGBUILD's source array).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+read -r repo commit < <(grep -v '^#' "$root/host/UPSTREAM")
+
+case ${1:-} in
+  --check) out="" ;;
+  "" | -*) echo "usage: build-host <out-dir> | --check" >&2; exit 2 ;;
+  *) out=$(realpath -m "$1") ;;
+esac
+
+# Stage outside any git work tree: inside one, `git apply` resolves paths
+# against that tree's root instead of the current directory.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+if [[ -n ${OALC_OMARCHY_SRC:-} ]]; then
+  src=$OALC_OMARCHY_SRC
+  got=$(git -C "$src" rev-parse HEAD)
+  [[ $got == "$commit" ]] || { echo "build-host: $src is at $got, expected $commit" >&2; exit 1; }
+else
+  src=$work/omarchy
+  git init -q "$src"
+  git -C "$src" remote add origin "$repo"
+  git -C "$src" fetch -q --depth 1 origin "$commit"
+  git -C "$src" checkout -q FETCH_HEAD
+fi
+
+host=$work/host
+mkdir -p "$host/config/omarchy"
+cp -r "$src/shell" "$src/default" "$src/LICENSE" "$host/"
+cp "$root/host/defaults/shell.json" "$host/config/omarchy/shell.json"
+cp "$root/host/qml/OalcBridge.qml" "$host/shell/plugins/bar/OalcBridge.qml"
+
+for patch in "$root"/host/patches/*.patch; do
+  if ! (cd "$host" && git apply --check "$patch" 2>/dev/null); then
+    echo "build-host: $(basename "$patch") does not apply to $commit" >&2
+    exit 1
+  fi
+  (cd "$host" && git apply "$patch")
+done
+printf '%s %s\n' "$repo" "$commit" >"$host/UPSTREAM"
+
+if [[ -z $out ]]; then
+  echo "build-host: all patches apply to $commit"
+  exit 0
+fi
+rm -rf "$out"
+mkdir -p "$(dirname "$out")"
+cp -r "$host" "$out"
+echo "build-host: built $out"

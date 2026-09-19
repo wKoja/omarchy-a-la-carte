@@ -1,0 +1,44 @@
+diff --git a/shell/plugins/bar/Bar.qml b/shell/plugins/bar/Bar.qml
+index b99c0ee..86f20e0 100644
+--- a/shell/plugins/bar/Bar.qml
++++ b/shell/plugins/bar/Bar.qml
+@@ -41,6 +41,10 @@ Item {
+   property bool barHidden: false
+   property string home: Quickshell.env("HOME")
+   property string stateHome: home + "/.local/state"
++  // oalc: OALC_GHOST=1 makes every bar window a "ghost": mapped (so widgets
++  // still render and grabToImage works) but transparent, click-through and
++  // reserving no space. Waybar shows the widgets through the oalc bridge.
++  readonly property bool oalcGhost: Quickshell.env("OALC_GHOST") === "1"
+   property string omarchyConfigDir: Quickshell.env("OALC_CONFIG_DIR") || home + "/.config/oalc"
+   property string oalcStateDir: Quickshell.env("OALC_STATE_DIR") || stateHome + "/oalc"
+   property var fallbackBarConfig: ({
+@@ -1241,7 +1245,9 @@ Item {
+     // textures — which measures ~150ms against ~20ms to tear down. Parking
+     // keeps the surface alive, so showing is only a margin change.
+     visible: !remapGuard.remapping
+-    exclusionMode: root.barHidden ? ExclusionMode.Ignore : ExclusionMode.Auto
++    exclusionMode: root.barHidden || root.oalcGhost ? ExclusionMode.Ignore : ExclusionMode.Auto
++    mask: root.oalcGhost ? oalcGhostMask : null
++    Region { id: oalcGhostMask }
+ 
+     ScreenMoveRemap {
+       id: remapGuard
+@@ -1264,13 +1270,14 @@ Item {
+ 
+     implicitWidth: root.vertical ? root.barSize : 0
+     implicitHeight: root.vertical ? 0 : root.barSize
+-    color: root.transparent ? "transparent" : root.background
++    color: root.transparent || root.oalcGhost ? "transparent" : root.background
+     surfaceFormat.opaque: false
+-    WlrLayershell.namespace: "omarchy-bar"
+-    WlrLayershell.layer: WlrLayer.Top
++    WlrLayershell.namespace: root.oalcGhost ? "oalc-ghost" : "omarchy-bar"
++    WlrLayershell.layer: root.oalcGhost ? WlrLayer.Background : WlrLayer.Top
+ 
+     Loader {
+       anchors.fill: parent
++      opacity: root.oalcGhost ? 0 : 1
+       sourceComponent: root.vertical ? verticalBar : horizontalBar
+ 
+       // A child of the loader, not a sibling of the sections: an ancestor stays
