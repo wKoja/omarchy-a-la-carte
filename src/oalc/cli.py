@@ -6,8 +6,8 @@ from oalc.analyze import Report
 from oalc.catalog import Catalog, CatalogError, Entry
 from oalc.fetch import FetchError
 from oalc.manifest import ManifestError
-from oalc.paths import Paths
-from oalc.pipeline import PipelineError, inspect, prepare
+from oalc.paths import Install, Paths
+from oalc.pipeline import PipelineError, choose_commit, inspect, prepare
 
 GRADE_TEXT = {
     "green": "green: should work under the oalc host",
@@ -36,6 +36,8 @@ def print_report(r: Report) -> None:
     print(f"compatibility: {GRADE_TEXT[r.grade]}")
     print(f"  kinds:    {', '.join(r.kinds)}")
     print(f"  hyprland: {'yes' if r.uses_hyprland else 'no'}")
+    if r.route:
+        print(f"  waybar:   {r.route} route" + (f" at {r.scale}x" if r.route == "pixel" else ""))
     for cmd, ok in sorted(r.commands.items()):
         print(f"  command:  {cmd} ({'shimmed' if ok else 'UNSUPPORTED'})")
     for p in sorted(r.omarchy_paths):
@@ -77,14 +79,16 @@ def cmd_info(args, paths: Paths) -> int:
 
 
 def cmd_inspect(args, paths: Paths) -> int:
-    insp = inspect(lookup(paths, args.id), paths)
-    print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]}  ({insp.source})")
+    entry = lookup(paths, args.id)
+    insp = inspect(entry, paths, choose_commit(entry, args.newer, args.commit), Install.locate().shims)
+    print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} ({insp.choice.source})  ({insp.source})")
     print_report(insp.report)
     return 0
 
 
 def cmd_prepare(args, paths: Paths) -> int:
-    insp, staged, result = prepare(lookup(paths, args.id), paths)
+    entry = lookup(paths, args.id)
+    insp, staged, result = prepare(entry, paths, choose_commit(entry, args.newer, args.commit), Install.locate().shims)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} staged at {staged}")
     print_report(insp.report)
     for rel, n in sorted(result.rewrites.items()):
@@ -115,6 +119,9 @@ def build_parser() -> argparse.ArgumentParser:
     ]:
         p = sub.add_parser(name, help=help_text)
         p.add_argument("id")
+        if name in ("inspect", "prepare"):
+            p.add_argument("--newer", action="store_true", help="use the newer upstream commit the marketplace checked")
+            p.add_argument("--commit", help="use this exact commit (not checked by the marketplace)")
         p.set_defaults(func=func)
     return parser
 
