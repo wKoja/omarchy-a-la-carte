@@ -109,4 +109,22 @@ says `no plugins installed`.
 
 ## Results
 
-(date, what passed, what didn't)
+**2026-09-19 — PASS** (author's desktop: single DP-2 1920×1080 bar at 40px, Ghostty, mako;
+host built offline from the pinned Omarchy commit).
+
+Sections 0–9 all passed:
+- **0** prototype removed, bar back to the pre-prototype layout.
+- **1** `make install PREFIX=~/.local`; `oalc --help` works; unit `ExecStart` correct; catalog updated.
+- **2** omacat: pixel route at 2×, `omarchy-system-stats`/presentation-terminal shimmed; `custom/layout` → `cffi/oalc-omacat`, `include` added to both bars, `@import "oalc.css"` added; cat renders and animates; left-click opens btop.
+- **3** weather-radar `--newer` → upstream commit `c6882ea`, text route, placed after `custom/weather`; left-click opened the map panel centred and flush under the bar with the offline Natural Earth base map (no CARTO key error); middle-click checks.
+- **4** collie `--before clock`, text route; panel opens under the glyph (anchor-to-cursor).
+- **5** tooltips match; no bridge errors in the journal (only benign `PeerClosedError` per client disconnect).
+- **6** `oalc host restart` and `systemctl kill` both recover; text modules go `oalc-down` then return. **Bug found + fixed:** `systemctl kill` (SIGTERM) left the host down under `Restart=on-failure` → changed the unit to `Restart=always` (commit `0116a1c`).
+- **7** `oalc list` shows the three rows (commit, source, grade, route, module); `host status` running.
+- **8** all three removed; `config` and `style.css` **byte-identical** to the baseline apart from the one-time include/import lines; `oalc list` empty.
+- **9** `oalc host stop`; unit `disabled` (never auto-enabled).
+
+Other findings:
+- **Styling (addressed):** oalc's text modules were cramped against the user's own pill widgets by default. Added a stable `oalc` CSS class on all oalc modules + a small default padding in `oalc.css`, overridable via `.oalc` / `#custom-oalc-*` (commit `5312338`).
+- **omacat jitter (not an oalc bug):** the pixel cat looks janky at rest; confirmed it looks the same on a native Omarchy install. It's the plugin's CPU-throttled 5-frame animation plus the inherent delivery jitter of the file-based pixel bridge. Event-driven frame push (design's post-v0.1 item) is the way to make the pixel route strictly cleaner; not pursued for v0.1.
+- **Startup notifications (polish):** the vendored shell probes ~18 `omarchy-*` commands at boot that oalc doesn't shim, so `_fallback` fires once per command → a burst of "Not available outside Omarchy" notifications on first host start. Cosmetic; candidate for quiet-listing those probes.

@@ -5,12 +5,21 @@ Arch + Hyprland + Waybar system. Bar widgets show up as Waybar modules. Their pa
 services and overlays run in a hidden "ghost" Quickshell host built from Omarchy's own
 shell (pinned commit + our patches).
 
-## Status (2026-09-18)
+## Status (2026-09-19)
 
-- v0.1 is implemented per `docs/superpowers/plans/2026-09-18-oalc-v0.1.md` (spec:
-  `docs/superpowers/specs/2026-09-18-oalc-v0.1-design.md`). `uv run pytest` and `make check` pass.
-- Next: the manual acceptance test, `docs/manual-test.md`, with the user. It removes
-  the prototype below.
+- **v0.1 done — manual acceptance test passed on 2026-09-19** (`docs/manual-test.md`,
+  Results section). Implemented per `docs/superpowers/plans/2026-09-18-oalc-v0.1.md`
+  (spec: `docs/superpowers/specs/2026-09-18-oalc-v0.1-design.md`); `uv run pytest` and
+  `make check` pass; branch `oalc-v0.1`.
+- Two fixes came out of the manual test: `Restart=always` on the host unit (a
+  `systemctl kill` sends SIGTERM, which `Restart=on-failure` treats as clean → host
+  didn't come back); and a stable `oalc` CSS class + small default padding on oalc's
+  Waybar modules (they were cramped against the user's own pill widgets by default).
+- The prototype was removed during the test (it's gone). Polish items for later:
+  ~18 unshimmed `omarchy-*` startup notifications (the vendored shell probes them at
+  boot); the pixel route's inherent delivery jitter vs a native render (event-driven
+  frame push is the design's post-v0.1 fix — but note omacat looks janky on native
+  Omarchy too, so it isn't an oalc regression).
 
 ## Read first
 
@@ -29,22 +38,6 @@ CLI and Python package `oalc`; dirs `~/.config/oalc`, `~/.local/state/oalc`,
 Waybar files `oalc.json` / `oalc.css`; modules `custom/oalc-<name>` / `cffi/oalc-<name>`;
 IPC target `oalc.bridge`; env `OALC_*`; library `oalc_waybar.so`. The prototype still uses
 the old names (`alc`, `alacarte`, `alacarte-proto`). Don't copy those names forward.
-
-## Prototype still live on the user's machine
-
-Remove it before the v0.1 manual test. Until then, leave it alone unless asked.
-
-- `~/.local/share/alacarte-proto/`: patched Omarchy shell, isolated fake home with the omacat +
-  weather-radar (0.2.2, commit `c6882ea`) plugins, shims, `alc_waybar.so`.
-- Running: `qs -p /home/koja/.local/share/alacarte-proto/omarchy/shell` (started by hand
-  with `ALC_BRIDGE_IDS=io.github.joejoeflyn.omacat ALC_BRIDGE_SCALE=2 ALC_TERMINAL=ghostty`).
-  Frames go to `/run/user/1000/alc/`.
-- `~/.config/waybar/config`: DP-2 bar has `cffi/omacat` in place of `custom/layout`, and
-  `custom/radar` after `custom/weather`. Backup (pre-prototype): `config.bak-alc`.
-- `~/.config/waybar/style.css`: `#custom-radar` added. Backup: `style.css.bak-alc`.
-- Undo everything: restore both backups, `pkill -f '^qs -p /home/koja/.local/share/alacarte-proto'`,
-  restart Waybar (`GTK_TOOLTIP_TIMEOUT=0 waybar`, as in `~/.config/hypr/autostart.conf`),
-  `rm -rf ~/.local/share/alacarte-proto /run/user/1000/alc`.
 
 ## Working conventions
 
