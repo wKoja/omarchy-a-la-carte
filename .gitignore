@@ -8,3 +8,7 @@ build/
 src/oalc/_prefix.py
 waybar-cffi/*.so
 waybar-cffi/test_config
+packaging/src/
+packaging/pkg/
+packaging/omarchy/
+packaging/*.pkg.tar.*

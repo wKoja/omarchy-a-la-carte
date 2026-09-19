@@ -1,0 +1,24 @@
+# Maintainer: wKoja <cfwilliam.ferreira@gmail.com>
+# Builds from this checkout: cd packaging && makepkg -si
+pkgname=omarchy-a-la-carte
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Run Omarchy shell plugins as Waybar modules on a regular Arch + Hyprland system"
+arch=(x86_64)
+url="https://plugins.omarchy.org"
+license=(MIT)
+depends=(quickshell python git jq curl libnotify gtk3 glib2 systemd)
+makedepends=(gcc make pkgconf)
+_omarchy=8675600e9ea0c6b6011de378b0625172b9cfdd46
+source=("omarchy::git+https://github.com/omacom/omarchy.git#commit=$_omarchy")
+sha256sums=(SKIP)
+
+build() {
+  cd "$startdir/.."
+  OALC_OMARCHY_SRC="$srcdir/omarchy" make HOST_BUILD="$srcdir/host" all
+}
+
+package() {
+  cd "$startdir/.."
+  make HOST_BUILD="$srcdir/host" PREFIX=/usr SYSTEMD_USER_DIR=/usr/lib/systemd/user DESTDIR="$pkgdir" install
+}

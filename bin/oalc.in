@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+# Installed by `make install` as bin/oalc: runs the oalc package installed under lib/oalc/python.
+import sys
+
+sys.path.insert(0, "@PYTHONDIR@")
+
+from oalc.cli import main  # noqa: E402
+
+sys.exit(main())
