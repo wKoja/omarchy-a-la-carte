@@ -89,25 +89,40 @@ static gboolean refresh(gpointer data) {
   return G_SOURCE_CONTINUE;
 }
 
-// One request line to the host, its reply line back; NULL on any failure.
-static char *bridge_request(Module *m, const char *request) {
-  GSocketClient *client = g_socket_client_new();
+// Connects to the bridge socket and writes one request line. Returns the
+// connection (still open, ref owned by the caller) on a successful write,
+// NULL otherwise. The 1s client timeout bounds a wedged host's connect.
+static GSocketConnection *bridge_write(Module *m, const char *request) {
+  g_autoptr(GSocketClient) client = g_socket_client_new();
   g_socket_client_set_timeout(client, 1);
-  GSocketAddress *address = g_unix_socket_address_new(m->socket_path);
+  g_autoptr(GSocketAddress) address = g_unix_socket_address_new(m->socket_path);
   GSocketConnection *conn = g_socket_client_connect(client, G_SOCKET_CONNECTABLE(address), NULL, NULL);
-  char *reply = NULL;
-  if (conn) {
-    g_autofree char *line = g_strconcat(request, "\n", NULL);
-    GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(conn));
-    if (g_output_stream_write_all(out, line, strlen(line), NULL, NULL, NULL)) {
-      GDataInputStream *in = g_data_input_stream_new(g_io_stream_get_input_stream(G_IO_STREAM(conn)));
-      reply = g_data_input_stream_read_line_utf8(in, NULL, NULL, NULL);
-      g_object_unref(in);
-    }
+  if (!conn) return NULL;
+  g_autofree char *line = g_strconcat(request, "\n", NULL);
+  GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(conn));
+  if (!g_output_stream_write_all(out, line, strlen(line), NULL, NULL, NULL)) {
     g_object_unref(conn);
+    return NULL;
   }
-  g_object_unref(address);
-  g_object_unref(client);
+  return conn;
+}
+
+// Fire-and-forget: writes the request and returns without reading a reply,
+// so clicks and scrolls can't block the GTK main thread on a wedged host.
+static void bridge_send(Module *m, const char *request) {
+  GSocketConnection *conn = bridge_write(m, request);
+  if (conn) g_object_unref(conn);
+}
+
+// One request line to the host, its reply line back; NULL on any failure.
+// Only on_tooltip uses this, since it needs the reply text.
+static char *bridge_request(Module *m, const char *request) {
+  GSocketConnection *conn = bridge_write(m, request);
+  if (!conn) return NULL;
+  GDataInputStream *in = g_data_input_stream_new(g_io_stream_get_input_stream(G_IO_STREAM(conn)));
+  char *reply = g_data_input_stream_read_line_utf8(in, NULL, NULL, NULL);
+  g_object_unref(in);
+  g_object_unref(conn);
   return reply;
 }
 
@@ -118,7 +133,7 @@ static gboolean on_press(GtkWidget *widget, GdkEventButton *event, gpointer data
   const char *button = event->button == 3 ? "right" : event->button == 2 ? "middle" : "left";
   g_autofree char *request = g_strdup_printf("{\"op\":\"click\",\"id\":\"%s\",\"button\":\"%s\",\"x\":%d}", m->id,
                                              button, (int)event->x_root);
-  g_free(bridge_request(m, request));
+  bridge_send(m, request);
   return TRUE;
 }
 
@@ -134,7 +149,7 @@ static gboolean on_scroll(GtkWidget *widget, GdkEventScroll *event, gpointer dat
     delta = event->delta_y < 0 ? WHEEL_STEP : event->delta_y > 0 ? -WHEEL_STEP : 0;
   if (!delta || m->down) return TRUE;
   g_autofree char *request = g_strdup_printf("{\"op\":\"scroll\",\"id\":\"%s\",\"delta\":%d}", m->id, delta);
-  g_free(bridge_request(m, request));
+  bridge_send(m, request);
   return TRUE;
 }
 
@@ -143,6 +158,7 @@ static gboolean on_tooltip(GtkWidget *widget, gint x, gint y, gboolean keyboard,
                            gpointer data) {
   (void)widget, (void)x, (void)y, (void)keyboard;
   Module *m = data;
+  if (m->down) return FALSE;
   gint64 now = g_get_monotonic_time();
   if (!m->tooltip_at || now - m->tooltip_at > G_USEC_PER_SEC) {
     g_autofree char *request = g_strdup_printf("{\"op\":\"tooltip\",\"id\":\"%s\"}", m->id);
@@ -214,5 +230,7 @@ void *wbcffi_init(const wbcffi_init_info *info, const wbcffi_config_entry *confi
 void wbcffi_deinit(void *instance) {
   Module *m = instance;
   if (m->timer) g_source_remove(m->timer);
+  // A late GTK event delivered during teardown must not dereference freed m.
+  g_signal_handlers_disconnect_by_data(m->box, m);
   module_free(m);
 }

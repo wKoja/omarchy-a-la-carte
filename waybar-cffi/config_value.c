@@ -43,6 +43,9 @@ static char *decode_string(const char *p) {
             p = low_at;
           }
         }
+        // An unpaired/lone surrogate has no valid UTF-8 encoding; substitute
+        // the replacement character rather than emit invalid UTF-8.
+        if (ch >= 0xD800 && ch <= 0xDFFF) ch = 0xFFFD;
         g_string_append_unichar(out, ch);
         break;
       }
