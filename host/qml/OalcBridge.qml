@@ -235,16 +235,21 @@ Item {
       const name = slot.moduleName
       if (done[name]) continue
       done[name] = true
-      if (root.frameInFlight[name]) continue
+      // A start time, not a bool: if the callback never fires (grabToImage
+      // returns false for a hidden window, e.g. mid screen-remap, or the
+      // item is destroyed first), the module isn't skipped forever.
+      var since = root.frameInFlight[name]
+      if (since && Date.now() - since < 1000) continue
       var item = slot.activeItem
       if (item.width < 1 || item.height < 1) continue
       var scale = Number(slot.entry.oalcScale) || 1
       const path = root.runtimeDir + "/" + name + ".png"
-      root.frameInFlight[name] = true
-      item.grabToImage(function(result) {
-        root.frameInFlight[name] = false
+      root.frameInFlight[name] = Date.now()
+      var grabbed = item.grabToImage(function(result) {
+        delete root.frameInFlight[name]
         result.saveToFile(path)
       }, Qt.size(Math.ceil(item.width * scale), Math.ceil(item.height * scale)))
+      if (!grabbed) delete root.frameInFlight[name]
     }
   }
 

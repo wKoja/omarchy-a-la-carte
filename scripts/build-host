@@ -10,7 +10,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-read -r repo commit < <(grep -v '^#' "$root/host/UPSTREAM")
+read -r repo commit < <(grep -v '^#' "$root/host/UPSTREAM") || true
 [[ -n $repo && -n $commit ]] || { echo "build-host: $root/host/UPSTREAM must be '<repo> <commit>'" >&2; exit 1; }
 
 case ${1:-} in
