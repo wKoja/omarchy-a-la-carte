@@ -13,7 +13,7 @@ class SettingsError(Exception):
 @dataclass
 class Settings:
     waybar_height: int | None = None  # None: detect from the running Waybar
-    frame_ms: int = 33  # pixel-route frame interval
+    frame_ms: int = 16  # pixel-route grab interval (ms); ~60fps, tiny CPU
     terminal: str = ""  # "": $TERMINAL, then xdg-terminal-exec
 
     @classmethod
@@ -29,7 +29,7 @@ class Settings:
         terminal = data.get("terminal", {})
         return cls(
             waybar_height=waybar.get("height"),
-            frame_ms=int(bridge.get("frame-ms", 33)),
+            frame_ms=int(bridge.get("frame-ms", 16)),
             terminal=str(terminal.get("command", "")),
         )
 

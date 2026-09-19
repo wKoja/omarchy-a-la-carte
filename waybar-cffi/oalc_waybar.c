@@ -9,7 +9,7 @@
 //     "module_path": "/usr/lib/oalc/oalc_waybar.so",
 //     "id": "io.github.joejoeflyn.omacat",
 //     "crop-width": 36, "crop-height": 36,   // optional; absent or 0 = keep
-//     "interval-ms": 33,                     // optional frame poll interval
+//     "interval-ms": 8,                      // optional frame poll interval
 //     "runtime-dir": "/run/user/1000/oalc"   // optional; default $XDG_RUNTIME_DIR/oalc
 //   }
 
@@ -182,7 +182,7 @@ static void module_free(Module *m) {
 
 void *wbcffi_init(const wbcffi_init_info *info, const wbcffi_config_entry *config, size_t config_len) {
   Module *m = g_new0(Module, 1);
-  guint interval_ms = 33;
+  guint interval_ms = 8;
   g_autofree char *runtime_dir = g_build_filename(g_get_user_runtime_dir(), "oalc", NULL);
   for (size_t i = 0; i < config_len; i++) {
     g_autofree char *value = oalc_config_value(config[i].value);
@@ -193,7 +193,7 @@ void *wbcffi_init(const wbcffi_init_info *info, const wbcffi_config_entry *confi
       g_free(runtime_dir);
       runtime_dir = g_strdup(value);
     } else if (strcmp(config[i].key, "interval-ms") == 0) {
-      interval_ms = (guint)MAX(10, atoi(value));
+      interval_ms = (guint)MAX(4, atoi(value));
     } else if (strcmp(config[i].key, "crop-width") == 0) {
       m->crop_width = atoi(value);
     } else if (strcmp(config[i].key, "crop-height") == 0) {

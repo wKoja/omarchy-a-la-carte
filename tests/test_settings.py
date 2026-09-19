@@ -5,7 +5,7 @@ from oalc.settings import Settings, SettingsError
 
 def test_missing_file_gives_defaults(tmp_path):
     s = Settings.load(tmp_path / "oalc.toml")
-    assert (s.waybar_height, s.frame_ms, s.terminal) == (None, 33, "")
+    assert (s.waybar_height, s.frame_ms, s.terminal) == (None, 16, "")
 
 
 def test_round_trip(tmp_path):
@@ -17,7 +17,7 @@ def test_round_trip(tmp_path):
 def test_reads_hand_written_file(tmp_path):
     path = tmp_path / "oalc.toml"
     path.write_text('[waybar]\nheight = 32\n\n[terminal]\ncommand = "foot"\n')
-    assert Settings.load(path) == Settings(waybar_height=32, frame_ms=33, terminal="foot")
+    assert Settings.load(path) == Settings(waybar_height=32, frame_ms=16, terminal="foot")
 
 
 def test_bad_toml_is_a_clean_error(tmp_path):
