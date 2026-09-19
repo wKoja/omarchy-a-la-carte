@@ -1,0 +1,212 @@
+import io
+import json
+import shutil
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from oalc.catalog import Catalog, Entry
+from oalc.installer import InstallError, Installer, InstallOptions
+from oalc.paths import Install, Paths
+from oalc.settings import Settings
+from oalc.waybar import Placement, Waybar, add_include
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = '[\n  {\n    "output": "DP-2",\n    "modules-left": ["custom/layout"],\n    "modules-right": ["custom/weather", "clock"]\n  }\n]\n'
+TEXT_QML = 'import qs.Ui\nBarWidget { BarIconButton { text: "W" } }\n'
+PIXEL_QML = "import qs.Ui\nBarWidget { Canvas { } }\n"
+
+
+def git(*args, cwd):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit_all(repo, message):
+    git("-c", "user.email=t@t", "-c", "user.name=t", "add", ".", cwd=repo)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message, cwd=repo)
+    return git("rev-parse", "HEAD", cwd=repo)
+
+
+def make_plugin(tmp_path, plugin_id, kinds=("bar-widget",), qml=TEXT_QML, section="right"):
+    repo = tmp_path / "repos" / plugin_id
+    repo.mkdir(parents=True)
+    entry_points = {}
+    if "bar-widget" in kinds:
+        entry_points["barWidget"] = "BarWidget.qml"
+        (repo / "BarWidget.qml").write_text(qml)
+    if "service" in kinds:
+        entry_points["service"] = "Service.qml"
+        (repo / "Service.qml").write_text("import QtQuick\nItem {}\n")
+    (repo / "manifest.json").write_text(json.dumps({
+        "schemaVersion": 1, "id": plugin_id, "name": plugin_id, "version": "1.0.0", "kinds": list(kinds),
+        "entryPoints": entry_points, "barWidget": {"defaultSection": section},
+    }))
+    git("init", "-q", "-b", "main", cwd=repo)
+    return repo, commit_all(repo, "v1")
+
+
+def entry(repo, commit, **over):
+    fields = dict(id="acme.weather", name="Weather", description="", kind="Bar widget", status="Available",
+                  repo=repo.as_uri(), version="1.0.0", listing_commit=commit, upstream_commit=None,
+                  upstream_check="", verified=True, install_available=True, install_note="", tags=(),
+                  stars=0, builtin=False)
+    fields.update(over)
+    return Entry(**fields)
+
+
+class FakeHost:
+    def __init__(self):
+        self.restarts = 0
+        self.waited = []
+
+    def restart(self):
+        self.restarts += 1
+
+    def wait_for_plugin(self, plugin_id, timeout=10.0):
+        self.waited.append(plugin_id)
+
+    def active(self):
+        return True
+
+
+@pytest.fixture
+def world(tmp_path):
+    paths = Paths.from_env({"HOME": str(tmp_path / "home"), "OALC_RUNTIME_DIR": str(tmp_path / "rt")})
+    install = Install(tmp_path / "prefix")
+    install.defaults_file.parent.mkdir(parents=True)
+    shutil.copy(ROOT / "host/defaults/shell.json", install.defaults_file)
+    install.shim_dir.mkdir(parents=True)
+    (install.shim_dir / "omarchy-notification-send").write_text("#!/bin/bash\n")
+    paths.waybar.mkdir(parents=True)
+    (paths.waybar / "config").write_text(CONFIG)
+    (paths.waybar / "style.css").write_text("* {}\n")
+    (tmp_path / "proc").mkdir()
+    out = io.StringIO()
+    ns = SimpleNamespace(tmp=tmp_path, paths=paths, install=install, out=out, host=FakeHost(), answers=[], diffs=[])
+    waybar = Waybar(paths, out, proc=tmp_path / "proc", now=lambda: datetime(2026, 9, 18, 20, 0, 0))
+    ns.installer = Installer(
+        paths, install, Settings(waybar_height=40), ns.host, waybar, out=out,
+        confirm=lambda prompt: ns.answers.pop(0) if ns.answers else True,
+        diff=lambda old, new: ns.diffs.append((old, new)), schemes=("file",),
+    )
+    return ns
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def test_install_text_widget(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True, placement=Placement("after", "custom/weather")))
+    p = world.paths
+    assert (p.plugins_dir / "acme.weather" / "manifest.json").is_file()
+    config = read(p.shell_json)
+    assert config["bar"]["layout"]["right"] == [{"id": "acme.weather", "oalcRender": "text", "oalcScale": 1}]
+    assert "omarchy.notifications" in config["disabledPlugins"]
+    assert "size-horizontal = 40" in p.shell_toml.read_text()
+    assert (world.host.restarts, world.host.waited) == (1, ["acme.weather"])
+    assert read(p.waybar / "oalc.json")["custom/oalc-weather"]["exec"].endswith("bridge watch acme.weather")
+    assert read(p.waybar / "config")[0]["modules-right"] == ["custom/weather", "custom/oalc-weather", "clock"]
+    assert read(p.installed_file)["acme.weather"] == {
+        "commit": sha, "commitSource": "listing", "module": "custom/oalc-weather",
+        "placement": {"mode": "after", "anchor": "custom/weather", "bar": None},
+    }
+
+
+def test_install_pixel_widget(world):
+    repo, sha = make_plugin(world.tmp, "acme.cat", qml=PIXEL_QML, section="left")
+    world.installer.install_plugin(entry(repo, sha, id="acme.cat"),
+                                   InstallOptions(yes=True, placement=Placement("replace", "custom/layout")))
+    p = world.paths
+    assert read(p.waybar / "oalc.json")["cffi/oalc-cat"] == {
+        "module_path": str(world.install.waybar_module), "id": "acme.cat", "crop-height": 36}
+    assert read(p.shell_json)["bar"]["layout"]["left"] == [{"id": "acme.cat", "oalcRender": "pixel", "oalcScale": 1}]
+    assert read(p.waybar / "config")[0]["modules-left"] == ["cffi/oalc-cat"]
+
+
+def test_install_service(world):
+    repo, sha = make_plugin(world.tmp, "acme.svc", kinds=("service",))
+    world.installer.install_plugin(entry(repo, sha, id="acme.svc"), InstallOptions(yes=True))
+    assert read(world.paths.shell_json)["plugins"] == [{"id": "acme.svc"}]
+    assert not (world.paths.waybar / "oalc.json").exists()
+
+
+def test_red_grade_needs_force(world):
+    qml = 'import qs.Ui\nBarWidget { BarIconButton { onPressed: bar.run("omarchy-theme-set x") } }\n'
+    repo, sha = make_plugin(world.tmp, "acme.theme", qml=qml)
+    e = entry(repo, sha, id="acme.theme")
+    with pytest.raises(InstallError, match="--force"):
+        world.installer.install_plugin(e, InstallOptions(yes=True))
+    assert not (world.paths.plugins_dir / "acme.theme").exists()
+    world.installer.install_plugin(e, InstallOptions(yes=True, force=True))
+    assert (world.paths.plugins_dir / "acme.theme").exists()
+
+
+def test_declining_cancels(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.answers.append(False)
+    with pytest.raises(InstallError, match="cancelled"):
+        world.installer.install_plugin(entry(repo, sha), InstallOptions())
+    assert not (world.paths.plugins_dir / "acme.weather").exists()
+    assert world.host.restarts == 0
+
+
+def test_newer_commit_is_offered(world):
+    repo, first = make_plugin(world.tmp, "acme.weather")
+    (repo / "BarWidget.qml").write_text(PIXEL_QML)
+    second = commit_all(repo, "v2")
+    world.answers.extend([True, True])  # use the newer commit? install?
+    world.installer.install_plugin(entry(repo, first, upstream_commit=second, upstream_check="passed"), InstallOptions())
+    prov = read(world.paths.plugins_dir / "acme.weather" / ".oalc.json")
+    assert (prov["commit"], prov["commitSource"], prov["route"]) == (second, "upstream", "pixel")
+
+
+def test_remove_restores_everything(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True, placement=Placement("after", "custom/weather")))
+    world.installer.remove_plugin("acme.weather")
+    p = world.paths
+    assert (p.waybar / "config").read_text() == add_include(CONFIG, str(p.waybar / "oalc.json"))
+    assert read(p.waybar / "oalc.json") == {}
+    assert read(p.shell_json)["bar"]["layout"]["right"] == []
+    assert not (p.plugins_dir / "acme.weather").exists()
+    assert read(p.installed_file) == {}
+    assert world.host.restarts == 2
+
+
+def test_remove_unknown_plugin(world):
+    with pytest.raises(InstallError, match="not installed"):
+        world.installer.remove_plugin("acme.nope")
+
+
+def test_reinstall_keeps_a_single_placement(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    opts = InstallOptions(yes=True, placement=Placement("after", "custom/weather"))
+    world.installer.install_plugin(entry(repo, sha), opts)
+    world.installer.install_plugin(entry(repo, sha), opts)
+    assert read(world.paths.waybar / "config")[0]["modules-right"].count("custom/oalc-weather") == 1
+
+
+def test_installed_rows(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    rows = world.installer.installed()
+    assert [(r["id"], r["commit"], r["route"], r["module"]) for r in rows] == [
+        ("acme.weather", sha, "text", "custom/oalc-weather")]
+
+
+def test_update_moves_to_the_new_listing_commit(world):
+    repo, first = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, first), InstallOptions(yes=True))
+    (repo / "BarWidget.qml").write_text(TEXT_QML.replace('"W"', '"X"'))
+    second = commit_all(repo, "v2")
+    catalog = Catalog([entry(repo, second)])
+    world.installer.update(catalog, [], yes=True)
+    assert read(world.paths.plugins_dir / "acme.weather" / ".oalc.json")["commit"] == second
+    assert world.diffs == [(world.paths.plugins_dir / "acme.weather", world.paths.staged_dir / "acme.weather")]
+    world.installer.update(catalog, [], yes=True)
+    assert "acme.weather: up to date" in world.out.getvalue()
