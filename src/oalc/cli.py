@@ -1,19 +1,52 @@
 import argparse
 import sys
+from dataclasses import dataclass, field
+from functools import cached_property
+from typing import TextIO
 
+from oalc import bridge
 from oalc import catalog as catalog_mod
-from oalc.analyze import Report
+from oalc.bridge import BridgeError, OutputClosed
 from oalc.catalog import Catalog, CatalogError, Entry
 from oalc.fetch import FetchError
+from oalc.host import Host, HostError
+from oalc.installer import InstallError, Installer, InstallOptions, report_lines
+from oalc.layout import LayoutError
 from oalc.manifest import ManifestError
 from oalc.paths import Install, Paths
 from oalc.pipeline import PipelineError, choose_commit, inspect, prepare
+from oalc.settings import Settings, SettingsError
+from oalc.waybar import Placement, Waybar, WaybarError
 
-GRADE_TEXT = {
-    "green": "green: should work under the oalc host",
-    "yellow": "yellow: has native code or install scripts; manual setup likely",
-    "red": "red: calls Omarchy commands oalc cannot provide",
-}
+ERRORS = (
+    BridgeError, CatalogError, FetchError, HostError, InstallError, LayoutError, ManifestError,
+    PipelineError, SettingsError, WaybarError,
+)
+
+
+@dataclass
+class App:
+    """What commands need, built on first use so `oalc bridge` stays cheap."""
+
+    paths: Paths
+    install: Install
+    out: TextIO = field(default_factory=lambda: sys.stdout)
+
+    @cached_property
+    def settings(self) -> Settings:
+        return Settings.load(self.paths.settings_file)
+
+    @cached_property
+    def host(self) -> Host:
+        return Host(self.paths, self.install, self.settings)
+
+    @cached_property
+    def waybar(self) -> Waybar:
+        return Waybar(self.paths, self.out)
+
+    @cached_property
+    def installer(self) -> Installer:
+        return Installer(self.paths, self.install, self.settings, self.host, self.waybar, self.out)
 
 
 def print_entry(e: Entry) -> None:
@@ -32,24 +65,6 @@ def print_entry(e: Entry) -> None:
     print(f"  {e.description}")
 
 
-def print_report(r: Report) -> None:
-    print(f"compatibility: {GRADE_TEXT[r.grade]}")
-    print(f"  kinds:    {', '.join(r.kinds)}")
-    print(f"  hyprland: {'yes' if r.uses_hyprland else 'no'}")
-    if r.route:
-        print(f"  waybar:   {r.route} route" + (f" at {r.scale}x" if r.route == "pixel" else ""))
-    for cmd, ok in sorted(r.commands.items()):
-        print(f"  command:  {cmd} ({'shimmed' if ok else 'UNSUPPORTED'})")
-    for p in sorted(r.omarchy_paths):
-        print(f"  path:     {p}")
-    for f in r.native_files[:10]:
-        print(f"  native:   {f}")
-    if len(r.native_files) > 10:
-        print(f"  native:   ... {len(r.native_files) - 10} more")
-    for f in r.install_scripts:
-        print(f"  script:   {f} (not run by oalc; see the plugin README)")
-
-
 def lookup(paths: Paths, plugin_id: str) -> Entry:
     entry = Catalog.load(paths.catalog_file).get(plugin_id)
     if entry is None:
@@ -57,14 +72,21 @@ def lookup(paths: Paths, plugin_id: str) -> Entry:
     return entry
 
 
-def cmd_catalog_update(args, paths: Paths) -> int:
-    cat = catalog_mod.download(paths.catalog_file)
-    print(f"catalog updated: {len(cat)} entries -> {paths.catalog_file}")
+def placement_from(args) -> Placement | None:
+    for mode in ("after", "before", "replace"):
+        if anchor := getattr(args, mode):
+            return Placement(mode, anchor, args.bar)
+    return None
+
+
+def cmd_catalog_update(args, app: App) -> int:
+    cat = catalog_mod.download(app.paths.catalog_file)
+    print(f"catalog updated: {len(cat)} entries -> {app.paths.catalog_file}")
     return 0
 
 
-def cmd_search(args, paths: Paths) -> int:
-    hits = Catalog.load(paths.catalog_file).search(args.query, kind=args.kind)
+def cmd_search(args, app: App) -> int:
+    hits = Catalog.load(app.paths.catalog_file).search(args.query, kind=args.kind)
     for e in hits[: args.limit]:
         mark = "✓" if e.verified else " "
         print(f"{mark} {e.id:45} {e.kind:12} ★{e.stars:<5} {e.description[:60]}")
@@ -73,24 +95,24 @@ def cmd_search(args, paths: Paths) -> int:
     return 0 if hits else 1
 
 
-def cmd_info(args, paths: Paths) -> int:
-    print_entry(lookup(paths, args.id))
+def cmd_info(args, app: App) -> int:
+    print_entry(lookup(app.paths, args.id))
     return 0
 
 
-def cmd_inspect(args, paths: Paths) -> int:
-    entry = lookup(paths, args.id)
-    insp = inspect(entry, paths, choose_commit(entry, args.newer, args.commit), Install.locate().shims)
+def cmd_inspect(args, app: App) -> int:
+    entry = lookup(app.paths, args.id)
+    insp = inspect(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} ({insp.choice.source})  ({insp.source})")
-    print_report(insp.report)
+    print("\n".join(report_lines(insp.report)))
     return 0
 
 
-def cmd_prepare(args, paths: Paths) -> int:
-    entry = lookup(paths, args.id)
-    insp, staged, result = prepare(entry, paths, choose_commit(entry, args.newer, args.commit), Install.locate().shims)
+def cmd_prepare(args, app: App) -> int:
+    entry = lookup(app.paths, args.id)
+    insp, staged, result = prepare(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} staged at {staged}")
-    print_report(insp.report)
+    print("\n".join(report_lines(insp.report)))
     for rel, n in sorted(result.rewrites.items()):
         print(f"  stripped: {rel} ({n} path{'s' if n > 1 else ''})")
     for key in result.removed_manifest_keys:
@@ -98,8 +120,88 @@ def cmd_prepare(args, paths: Paths) -> int:
     return 0
 
 
+def cmd_install(args, app: App) -> int:
+    opts = InstallOptions(
+        newer=args.newer, commit=args.commit, force=args.force, yes=args.yes,
+        render=args.render, scale=args.scale, placement=placement_from(args),
+    )
+    app.installer.install_plugin(lookup(app.paths, args.id), opts)
+    return 0
+
+
+def cmd_remove(args, app: App) -> int:
+    app.installer.remove_plugin(args.id)
+    return 0
+
+
+def cmd_list(args, app: App) -> int:
+    rows = app.installer.installed()
+    for row in rows:
+        print(
+            f"{row['id']:45} {row['commit'][:12]} {row.get('commitSource', '?'):8} "
+            f"{row.get('grade', '?'):6} {row.get('route') or '-':5} {row.get('module') or '-'}"
+        )
+    if not rows:
+        print("no plugins installed")
+    print(f"host: {'running' if app.host.active() else 'stopped'}")
+    return 0
+
+
+def cmd_update(args, app: App) -> int:
+    catalog = catalog_mod.download(app.paths.catalog_file)
+    app.installer.update(catalog, args.ids, yes=args.yes)
+    return 0
+
+
+def cmd_open(args, app: App) -> int:
+    app.host.ipc("shell", "summon", args.id, "{}")
+    return 0
+
+
+def cmd_host(args, app: App) -> int:
+    if args.action == "start":
+        app.host.start()
+    elif args.action == "stop":
+        app.host.stop()
+    elif args.action == "restart":
+        app.host.restart()
+    else:
+        if not app.host.active():
+            print("oalc host: stopped")
+            return 1
+        print("oalc host: running")
+        for plugin_id, enabled in sorted(app.host.plugins().items()):
+            if enabled and not plugin_id.startswith("omarchy."):
+                print(f"  {plugin_id}")
+    return 0
+
+
+def cmd_bridge(args, app: App) -> int:
+    sock = app.paths.socket
+    if args.action == "watch":
+        bridge.watch(sock, args.id)
+        return 0
+    if args.action == "tooltip":
+        print(bridge.tooltip(sock, args.id))
+        return 0
+    if args.action == "click":
+        reply = bridge.click(sock, args.id, args.arg)
+    else:
+        reply = bridge.scroll(sock, args.id, args.arg)
+    if not reply.get("ok"):
+        print(f"oalc: {args.action} {args.id}: {reply.get('error', 'failed')}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def add_commit_options(p: argparse.ArgumentParser) -> None:
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--newer", action="store_true", help="use the newer upstream commit the marketplace checked")
+    which.add_argument("--commit", help="use this exact commit (not checked by the marketplace)")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="oalc", description="Omarchy plugins, a la carte.")
+    parser = argparse.ArgumentParser(prog="oalc", description="Omarchy shell plugins, a la carte, in Waybar.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     cat = sub.add_parser("catalog", help="manage the local marketplace catalog")
@@ -112,25 +214,76 @@ def build_parser() -> argparse.ArgumentParser:
     search.add_argument("--limit", type=int, default=25)
     search.set_defaults(func=cmd_search)
 
+    info = sub.add_parser("info", help="show catalog details for a plugin")
+    info.add_argument("id")
+    info.set_defaults(func=cmd_info)
+
     for name, func, help_text in [
-        ("info", cmd_info, "show catalog details for a plugin"),
-        ("inspect", cmd_inspect, "fetch the verified commit and report compatibility"),
-        ("prepare", cmd_prepare, "fetch, strip Omarchy specifics, and stage for install"),
+        ("inspect", cmd_inspect, "fetch a checked commit and report compatibility"),
+        ("prepare", cmd_prepare, "fetch, strip Omarchy specifics, and stage without installing"),
     ]:
         p = sub.add_parser(name, help=help_text)
         p.add_argument("id")
-        if name in ("inspect", "prepare"):
-            p.add_argument("--newer", action="store_true", help="use the newer upstream commit the marketplace checked")
-            p.add_argument("--commit", help="use this exact commit (not checked by the marketplace)")
+        add_commit_options(p)
         p.set_defaults(func=func)
+
+    ins = sub.add_parser("install", help="install a plugin into the oalc host and Waybar")
+    ins.add_argument("id")
+    add_commit_options(ins)
+    ins.add_argument("--force", action="store_true", help="install even if it calls Omarchy commands oalc lacks")
+    ins.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
+    ins.add_argument("--render", choices=["text", "pixel"], help="override the Waybar route")
+    ins.add_argument("--scale", type=int, choices=[1, 2, 3], help="pixel route: capture scale")
+    where = ins.add_mutually_exclusive_group()
+    where.add_argument("--after", metavar="MODULE", help="place the Waybar module after MODULE")
+    where.add_argument("--before", metavar="MODULE", help="place it before MODULE")
+    where.add_argument("--replace", metavar="MODULE", help="put it where MODULE is (restored on remove)")
+    ins.add_argument("--bar", metavar="OUTPUT", help="which bar to edit (output name); default: the first listing MODULE")
+    ins.set_defaults(func=cmd_install)
+
+    rm = sub.add_parser("remove", help="uninstall a plugin and undo its Waybar edits")
+    rm.add_argument("id")
+    rm.set_defaults(func=cmd_remove)
+
+    sub.add_parser("list", help="installed plugins").set_defaults(func=cmd_list)
+
+    upd = sub.add_parser("update", help="refresh the catalog and update installed plugins")
+    upd.add_argument("ids", nargs="*")
+    upd.add_argument("-y", "--yes", action="store_true")
+    upd.set_defaults(func=cmd_update)
+
+    op = sub.add_parser("open", help="summon a plugin's panel or overlay (for keybinds)")
+    op.add_argument("id")
+    op.set_defaults(func=cmd_open)
+
+    host = sub.add_parser("host", help="control oalc-host.service")
+    host.add_argument("action", choices=["start", "stop", "restart", "status"])
+    host.set_defaults(func=cmd_host)
+
+    br = sub.add_parser("bridge", help="talk to a widget in the host (used by Waybar)")
+    br_sub = br.add_subparsers(dest="action", required=True)
+    for name in ("watch", "tooltip"):
+        br_sub.add_parser(name).add_argument("id")
+    click = br_sub.add_parser("click")
+    click.add_argument("id")
+    click.add_argument("arg", metavar="button", nargs="?", default="left", choices=["left", "middle", "right"])
+    scroll = br_sub.add_parser("scroll")
+    scroll.add_argument("id")
+    scroll.add_argument("arg", metavar="direction", choices=["up", "down"])
+    br.set_defaults(func=cmd_bridge)
     return parser
 
 
-def main(argv: list[str] | None = None, paths: Paths | None = None) -> int:
+def main(argv: list[str] | None = None, app: App | None = None) -> int:
     args = build_parser().parse_args(argv)
+    app = app or App(Paths.from_env(), Install.locate())
     try:
-        return args.func(args, paths or Paths.from_env())
-    except (CatalogError, FetchError, ManifestError, PipelineError) as exc:
+        return args.func(args, app)
+    except OutputClosed:
+        return 0
+    except KeyboardInterrupt:
+        return 130
+    except ERRORS as exc:
         print(f"oalc: {exc}", file=sys.stderr)
         return 1
 

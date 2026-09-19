@@ -1,39 +1,114 @@
+from types import SimpleNamespace
+
 import pytest
 
-from oalc.cli import main
-from oalc.paths import Paths
+from oalc import cli
+from oalc.bridge import BridgeError
+from oalc.cli import App, main
+from oalc.paths import Install, Paths
+from oalc.waybar import Placement
 
 
 @pytest.fixture
-def paths(tmp_path, catalog_file):
-    p = Paths.from_env({"HOME": str(tmp_path / "home")})
-    p.cache.mkdir(parents=True)
-    p.catalog_file.write_text(catalog_file.read_text())
-    return p
+def app(tmp_path, catalog_file):
+    paths = Paths.from_env({"HOME": str(tmp_path / "home"), "OALC_RUNTIME_DIR": str(tmp_path / "rt")})
+    paths.cache.mkdir(parents=True)
+    paths.catalog_file.write_text(catalog_file.read_text())
+    return App(paths, Install(tmp_path / "prefix"))
 
 
-def test_search_prints_hits(paths, capsys):
-    assert main(["search", "clock"], paths=paths) == 0
+class FakeInstaller:
+    def __init__(self):
+        self.calls = []
+        self.rows = []
+
+    def install_plugin(self, entry, opts):
+        self.calls.append(("install", entry.id, opts))
+
+    def remove_plugin(self, plugin_id):
+        self.calls.append(("remove", plugin_id))
+
+    def installed(self):
+        return self.rows
+
+
+@pytest.fixture
+def fake(app):
+    app.installer = FakeInstaller()  # instance attributes win over the cached properties
+    app.host = SimpleNamespace(active=lambda: False)
+    return app.installer
+
+
+def test_search_prints_hits(app, capsys):
+    assert main(["search", "clock"], app=app) == 0
     out = capsys.readouterr().out
     assert "bob.clock" in out
     assert "omarchy.clock" not in out
 
 
-def test_search_no_hits_exits_1(paths):
-    assert main(["search", "zzz"], paths=paths) == 1
+def test_search_no_hits_exits_1(app):
+    assert main(["search", "zzz"], app=app) == 1
 
 
-def test_info(paths, capsys):
-    assert main(["info", "acme.weather"], paths=paths) == 0
+def test_info(app, capsys):
+    assert main(["info", "acme.weather"], app=app) == 0
     assert "https://github.com/acme/weather" in capsys.readouterr().out
 
 
-def test_unknown_id_is_a_clean_error(paths, capsys):
-    assert main(["info", "nope"], paths=paths) == 1
+def test_unknown_id_is_a_clean_error(app, capsys):
+    assert main(["info", "nope"], app=app) == 1
     assert "unknown plugin id 'nope'" in capsys.readouterr().err
 
 
 def test_missing_catalog_is_a_clean_error(tmp_path, capsys):
-    p = Paths.from_env({"HOME": str(tmp_path)})
-    assert main(["search", "x"], paths=p) == 1
+    bare = App(Paths.from_env({"HOME": str(tmp_path)}), Install(tmp_path / "prefix"))
+    assert main(["search", "x"], app=bare) == 1
     assert "oalc catalog update" in capsys.readouterr().err
+
+
+def test_install_passes_options(app, fake):
+    assert main(["install", "acme.weather", "--newer", "--after", "custom/weather", "--bar", "DP-2", "-y"], app=app) == 0
+    _, plugin_id, opts = fake.calls[0]
+    assert plugin_id == "acme.weather"
+    assert opts.newer and opts.yes and not opts.force
+    assert opts.placement == Placement("after", "custom/weather", "DP-2")
+
+
+def test_install_placements_are_exclusive(app, fake):
+    with pytest.raises(SystemExit):
+        main(["install", "acme.weather", "--after", "a", "--replace", "b"], app=app)
+
+
+def test_remove(app, fake):
+    assert main(["remove", "acme.weather"], app=app) == 0
+    assert fake.calls == [("remove", "acme.weather")]
+
+
+def test_list(app, fake, capsys):
+    fake.rows = [{"id": "acme.weather", "commit": "a" * 40, "commitSource": "listing", "grade": "green",
+                  "route": "text", "module": "custom/oalc-weather"}]
+    assert main(["list"], app=app) == 0
+    out = capsys.readouterr().out
+    assert "acme.weather" in out and "custom/oalc-weather" in out and "host: stopped" in out
+
+
+def test_bridge_click(app, monkeypatch, capsys):
+    monkeypatch.setattr(cli.bridge, "click", lambda sock, plugin_id, button: {"ok": True})
+    assert main(["bridge", "click", "acme.weather", "right"], app=app) == 0
+    monkeypatch.setattr(cli.bridge, "click", lambda sock, plugin_id, button: {"ok": False, "error": "unknown"})
+    assert main(["bridge", "click", "acme.weather"], app=app) == 1
+    assert "unknown" in capsys.readouterr().err
+
+
+def test_bridge_scroll_needs_a_direction(app):
+    with pytest.raises(SystemExit):
+        main(["bridge", "scroll", "acme.weather", "sideways"], app=app)
+
+
+def test_host_errors_are_clean(app, monkeypatch, capsys):
+    def down(sock, plugin_id):
+        raise BridgeError("oalc host is not reachable")
+
+    monkeypatch.setattr(cli.bridge, "tooltip", down)
+    assert main(["bridge", "tooltip", "acme.weather"], app=app) == 1
+    assert "oalc: oalc host is not reachable" in capsys.readouterr().err
