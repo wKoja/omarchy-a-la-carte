@@ -12,7 +12,7 @@ from oalc.catalog import Catalog, Entry
 from oalc.installer import InstallError, Installer, InstallOptions
 from oalc.paths import Install, Paths
 from oalc.settings import Settings
-from oalc.waybar import Placement, Waybar, add_include
+from oalc.waybar import Placement, Waybar, add_include, text_module
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = '[\n  {\n    "output": "DP-2",\n    "modules-left": ["custom/layout"],\n    "modules-right": ["custom/weather", "clock"]\n  }\n]\n'
@@ -210,3 +210,43 @@ def test_update_moves_to_the_new_listing_commit(world):
     assert world.diffs == [(world.paths.plugins_dir / "acme.weather", world.paths.staged_dir / "acme.weather")]
     world.installer.update(catalog, [], yes=True)
     assert "acme.weather: up to date" in world.out.getvalue()
+
+
+def test_update_skips_red_grade_and_continues(world):
+    red_qml = 'import qs.Ui\nBarWidget { BarIconButton { onPressed: bar.run("omarchy-theme-set x") } }\n'
+    repo1, first1 = make_plugin(world.tmp, "acme.weather")
+    repo2, first2 = make_plugin(world.tmp, "acme.other", section="left")
+    world.installer.install_plugin(entry(repo1, first1), InstallOptions(yes=True))
+    world.installer.install_plugin(entry(repo2, first2, id="acme.other"), InstallOptions(yes=True))
+
+    (repo1 / "BarWidget.qml").write_text(red_qml)
+    second1 = commit_all(repo1, "v2-red")
+    (repo2 / "BarWidget.qml").write_text(TEXT_QML.replace('"W"', '"X"'))
+    second2 = commit_all(repo2, "v2-green")
+    catalog = Catalog([entry(repo1, second1), entry(repo2, second2, id="acme.other")])
+
+    world.installer.update(catalog, [], yes=True)  # must not raise despite the red-graded plugin
+
+    assert "acme.weather: acme.weather calls Omarchy commands oalc can't provide" in world.out.getvalue()
+    assert "; skipped" in world.out.getvalue()
+    assert not (world.paths.staged_dir / "acme.weather").exists()
+    assert read(world.paths.plugins_dir / "acme.weather" / ".oalc.json")["commit"] == first1
+    assert read(world.paths.plugins_dir / "acme.other" / ".oalc.json")["commit"] == second2
+
+
+def test_remove_cleans_orphaned_waybar_module(world):
+    # Simulates an install that wrote the module into oalc.json but failed
+    # before installed.json recorded it: the plugin's files are in place,
+    # but there is no installed.json entry to drive the normal removal.
+    p = world.paths
+    p.plugins_dir.mkdir(parents=True)
+    (p.plugins_dir / "acme.orphan").mkdir()
+    (p.plugins_dir / "acme.orphan" / "manifest.json").write_text("{}")
+    (p.waybar / "oalc.json").write_text(json.dumps({
+        "custom/oalc-orphan": text_module(world.install.oalc_bin, "acme.orphan"),
+        "custom/oalc-weather": text_module(world.install.oalc_bin, "acme.weather"),
+    }))
+    world.installer.remove_plugin("acme.orphan")
+    assert read(p.waybar / "oalc.json") == {
+        "custom/oalc-weather": text_module(world.install.oalc_bin, "acme.weather")}
+    assert not (p.plugins_dir / "acme.orphan").exists()

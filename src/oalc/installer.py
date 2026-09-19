@@ -225,6 +225,8 @@ class Installer:
             raise InstallError(f"{plugin_id} is not installed")
         if record and record.get("module"):
             self._remove_from_waybar(record)
+        if self.waybar.drop_modules_for(plugin_id):  # safety net: an orphaned module a failed install left behind
+            self.waybar.reload()
         config = layout.load(self.paths.shell_json, self.install.defaults_file)
         if layout.remove(config, plugin_id):
             layout.save(self.paths.shell_json, config)
@@ -278,8 +280,13 @@ class Installer:
             if not target or target == row["commit"]:
                 self.say(f"{plugin_id}: up to date")
                 continue
-            insp, staged, _ = prepare(entry, self.paths, CommitChoice(target, source), self.install.shims, self.schemes)
-            self._check_grade(insp, force=False)
+            try:
+                insp, staged, _ = prepare(entry, self.paths, CommitChoice(target, source), self.install.shims, self.schemes)
+                self._check_grade(insp, force=False)
+            except InstallError as exc:
+                shutil.rmtree(self.paths.staged_dir / plugin_id, ignore_errors=True)
+                self.say(f"{plugin_id}: {exc}; skipped")
+                continue
             self.say(f"{plugin_id}: {row['commit'][:12]} -> {insp.commit[:12]}")
             self.diff(self.paths.plugins_dir / plugin_id, staged)
             if not yes and not self.confirm(f"Update {plugin_id}?"):

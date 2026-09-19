@@ -264,6 +264,27 @@ class Waybar:
         if modules.pop(name, None) is not None:
             self._write_modules(modules)
 
+    def drop_modules_for(self, plugin_id: str) -> bool:
+        """Safety net: remove any oalc.json entry whose definition references
+        `plugin_id`, even one an install/remove failure left with no
+        installed.json record. Returns whether anything was dropped.
+        """
+        modules = self.modules()
+        remaining = {name: d for name, d in modules.items() if not self._references(d, plugin_id)}
+        if remaining == modules:
+            return False
+        self._write_modules(remaining)
+        return True
+
+    @staticmethod
+    def _references(definition: object, plugin_id: str) -> bool:
+        if not isinstance(definition, dict):
+            return False
+        if definition.get("id") == plugin_id:
+            return True  # pixel module
+        exec_cmd = definition.get("exec")
+        return isinstance(exec_cmd, str) and plugin_id in exec_cmd.split()  # text module: "... watch <id>"
+
     # edits of user files: timestamped backup next to the file, then a diff
 
     def edit(self, path: Path, new: str) -> None:
@@ -347,12 +368,19 @@ class Waybar:
             return
         if not restart:
             for pid in pids:
-                self.kill(pid, signal.SIGUSR2)
+                self._kill(pid, signal.SIGUSR2)
             self.say("reloaded Waybar")
             return
         for pid in pids:
             self._restart(pid)
         self.say("restarted Waybar (its oalc module was replaced)")
+
+    def _kill(self, pid: int, sig: int) -> None:
+        # The process can exit on its own between pids() and here.
+        try:
+            self.kill(pid, sig)
+        except ProcessLookupError:
+            pass
 
     def _restart(self, pid: int) -> None:
         base = self.proc / str(pid)
@@ -363,13 +391,13 @@ class Waybar:
             cwd = os.readlink(base / "cwd")
         except OSError:
             cwd = str(Path.home())
-        self.kill(pid, signal.SIGTERM)
+        self._kill(pid, signal.SIGTERM)
         for _ in range(50):
             if not base.exists():
                 break
             self.sleep(0.1)
         else:
-            self.kill(pid, signal.SIGKILL)
+            self._kill(pid, signal.SIGKILL)
         self.spawn(argv, env=env, cwd=cwd, start_new_session=True,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
