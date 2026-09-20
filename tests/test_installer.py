@@ -113,7 +113,7 @@ def test_install_text_widget(world):
     assert read(p.waybar / "config")[0]["modules-right"] == ["custom/weather", "custom/oalc-weather", "clock"]
     assert read(p.installed_file)["acme.weather"] == {
         "commit": sha, "commitSource": "listing", "module": "custom/oalc-weather",
-        "placement": {"mode": "after", "anchor": "custom/weather", "bar": None},
+        "placement": {"mode": "after", "anchor": "custom/weather", "bar": None, "section": None},
     }
 
 

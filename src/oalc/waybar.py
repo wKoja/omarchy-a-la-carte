@@ -42,9 +42,10 @@ class ManualEdit(WaybarError):
 
 @dataclass(frozen=True)
 class Placement:
-    mode: str  # "after" | "before" | "replace"
-    anchor: str  # an existing module, e.g. "custom/weather"
-    bar: str | None = None  # output name; None: the first bar that lists `anchor`
+    mode: str  # "after" | "before" | "replace" | "append"
+    anchor: str = ""  # an existing module (for after/before/replace)
+    bar: str | None = None  # output name; None: first bar that lists `anchor`, or all bars for append
+    section: str | None = None  # for mode "append": the modules-<section> to append to
 
 
 def module_name(plugin_id: str, route: str, taken: set[str]) -> str:
@@ -172,6 +173,58 @@ def unplace(text: str, module: str, placement: Placement) -> str:
     if index + 1 < len(modules.items):
         return text[: item.start] + text[modules.items[index + 1].start :]
     return text[: item.start] + text[item.end :]
+
+
+def _target_list(bar: Span, section: str) -> Span | None:
+    """The bar's modules-<section> list, else modules-right/center/left, else None."""
+    for key in (f"modules-{section}", "modules-right", "modules-center", "modules-left"):
+        span = bar.members.get(key)
+        if span is not None and isinstance(span.value, list):
+            return span
+    return None
+
+
+def append_to_section(text: str, module: str, section: str, bar: str | None = None) -> str:
+    """Append `module` to the end of each bar's declared section (with fallback).
+
+    Splices bars from the end so earlier offsets stay valid. Idempotent.
+    """
+    quoted = json.dumps(module)
+    for span in reversed(bars(text)):
+        if bar is not None and not _on_output(span, bar):
+            continue
+        target = _target_list(span, section)
+        if target is None or module in target.value:
+            continue
+        if target.items:
+            text = text[: target.items[-1].end] + f", {quoted}" + text[target.items[-1].end :]
+        else:
+            text = text[: target.start + 1] + quoted + text[target.start + 1 :]
+    return text
+
+
+def remove_everywhere(text: str, module: str, bar: str | None = None) -> str:
+    """Remove `module` from every modules list of every bar. Byte-exact when nothing else changed."""
+    cuts: list[tuple[int, int]] = []
+    for span in bars(text):
+        if bar is not None and not _on_output(span, bar):
+            continue
+        for key in MODULE_LISTS:
+            modules = span.members.get(key)
+            if modules is None or not isinstance(modules.value, list):
+                continue
+            for index, item in enumerate(modules.items):
+                if item.value != module:
+                    continue
+                if index > 0:
+                    cuts.append((modules.items[index - 1].end, item.end))
+                elif index + 1 < len(modules.items):
+                    cuts.append((item.start, modules.items[index + 1].start))
+                else:
+                    cuts.append((item.start, item.end))
+    for start, end in sorted(cuts, reverse=True):
+        text = text[:start] + text[end:]
+    return text
 
 
 # --- files and the running Waybar ---------------------------------------------

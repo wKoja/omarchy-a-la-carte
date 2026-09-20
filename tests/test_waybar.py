@@ -15,9 +15,11 @@ from oalc.waybar import (
     Waybar,
     WaybarError,
     add_include,
+    append_to_section,
     module_name,
     pixel_module,
     place,
+    remove_everywhere,
     text_module,
     unplace,
 )
@@ -226,3 +228,72 @@ def test_detect_height_prefers_the_rendered_waybar(env):
 
 def test_detect_height_falls_back_to_the_config(env):
     assert env.wb.detect_height() == 26
+
+
+OBJ = '{\n  "output": "DP-2",\n  "modules-left": ["ws"],\n  "modules-right": ["clock", "tray"]\n}\n'
+ARR = ('[\n  {"output": "A", "modules-right": ["clock"]},\n'
+       '  {"output": "B", "modules-left": ["ws"], "modules-right": ["net"]}\n]\n')
+
+
+def test_append_to_section_object():
+    out = append_to_section(OBJ, "cffi/oalc-cat", "right")
+    assert json.loads(out)["modules-right"] == ["clock", "tray", "cffi/oalc-cat"]
+
+
+def test_append_to_section_all_bars():
+    out = append_to_section(ARR, "custom/oalc-x", "right")
+    bars = json.loads(out)
+    assert bars[0]["modules-right"] == ["clock", "custom/oalc-x"]
+    assert bars[1]["modules-right"] == ["net", "custom/oalc-x"]
+
+
+def test_append_to_section_one_bar_only():
+    out = append_to_section(ARR, "custom/oalc-x", "right", bar="B")
+    bars = json.loads(out)
+    assert "custom/oalc-x" not in bars[0]["modules-right"]
+    assert bars[1]["modules-right"] == ["net", "custom/oalc-x"]
+
+
+def test_append_to_section_falls_back_to_right():
+    # no modules-center exists, so a center widget lands in modules-right
+    out = append_to_section(OBJ, "custom/oalc-x", "center")
+    assert json.loads(out)["modules-right"][-1] == "custom/oalc-x"
+
+
+def test_append_to_section_left():
+    out = append_to_section(OBJ, "custom/oalc-x", "left")
+    assert json.loads(out)["modules-left"] == ["ws", "custom/oalc-x"]
+
+
+def test_append_is_idempotent():
+    out = append_to_section(OBJ, "custom/oalc-x", "right")
+    assert append_to_section(out, "custom/oalc-x", "right") == out
+
+
+def test_append_to_empty_list():
+    cfg = '{\n  "modules-right": []\n}\n'
+    out = append_to_section(cfg, "custom/oalc-x", "right")
+    assert json.loads(out)["modules-right"] == ["custom/oalc-x"]
+
+
+def test_bar_with_no_modules_lists_is_skipped():
+    cfg = '{\n  "output": "DP-2"\n}\n'
+    assert append_to_section(cfg, "custom/oalc-x", "right") == cfg
+
+
+@pytest.mark.parametrize("cfg,section", [(OBJ, "right"), (OBJ, "left"), (ARR, "right")])
+def test_append_then_remove_everywhere_is_byte_exact(cfg, section):
+    placed = append_to_section(cfg, "custom/oalc-x", section)
+    assert "custom/oalc-x" in placed
+    assert remove_everywhere(placed, "custom/oalc-x") == cfg
+
+
+def test_append_then_remove_multiline_byte_exact():
+    cfg = '{\n  "modules-right": [\n    "clock",\n    "tray"\n  ]\n}\n'
+    placed = append_to_section(cfg, "custom/oalc-x", "right")
+    assert remove_everywhere(placed, "custom/oalc-x") == cfg
+
+
+def test_remove_everywhere_strips_from_all_bars():
+    placed = append_to_section(ARR, "custom/oalc-x", "right")
+    assert "custom/oalc-x" not in remove_everywhere(placed, "custom/oalc-x")
