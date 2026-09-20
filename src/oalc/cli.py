@@ -110,6 +110,12 @@ def resolve(catalog: Catalog, query: str, *, interactive: bool, out: TextIO | No
     return _pick(hits, out, prompt)
 
 
+def resolve_arg(app: App, args) -> Entry:
+    """Resolve the command's plugin argument; a picker is offered only on a TTY."""
+    interactive = sys.stdin.isatty() and not getattr(args, "yes", False)
+    return resolve(Catalog.load(app.paths.catalog_file), args.id, interactive=interactive, out=app.out)
+
+
 def placement_from(args) -> Placement | None:
     for mode in ("after", "before", "replace"):
         if anchor := getattr(args, mode):
@@ -139,7 +145,7 @@ def cmd_info(args, app: App) -> int:
 
 
 def cmd_inspect(args, app: App) -> int:
-    entry = lookup(app.paths, args.id)
+    entry = resolve_arg(app, args)
     insp = inspect(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} ({insp.choice.source})  ({insp.source})")
     print("\n".join(report_lines(insp.report)))
@@ -147,7 +153,7 @@ def cmd_inspect(args, app: App) -> int:
 
 
 def cmd_prepare(args, app: App) -> int:
-    entry = lookup(app.paths, args.id)
+    entry = resolve_arg(app, args)
     insp, staged, result = prepare(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} staged at {staged}")
     print("\n".join(report_lines(insp.report)))
@@ -162,8 +168,9 @@ def cmd_install(args, app: App) -> int:
     opts = InstallOptions(
         newer=args.newer, commit=args.commit, force=args.force, yes=args.yes,
         render=args.render, scale=args.scale, placement=placement_from(args),
+        bar=args.bar, no_place=args.no_place,
     )
-    app.installer.install_plugin(lookup(app.paths, args.id), opts)
+    app.installer.install_plugin(resolve_arg(app, args), opts)
     return 0
 
 
@@ -277,6 +284,8 @@ def build_parser() -> argparse.ArgumentParser:
     where.add_argument("--before", metavar="MODULE", help="place it before MODULE")
     where.add_argument("--replace", metavar="MODULE", help="put it where MODULE is (restored on remove)")
     ins.add_argument("--bar", metavar="OUTPUT", help="which bar to edit (output name); default: the first listing MODULE")
+    ins.add_argument("--no-place", action="store_true",
+                     help="define the Waybar module but don't add it to a modules list")
     ins.set_defaults(func=cmd_install)
 
     rm = sub.add_parser("remove", help="uninstall a plugin and undo its Waybar edits")

@@ -166,3 +166,36 @@ def test_resolve_exact_id_wins_over_builtin(app):
     # is not returned by resolve — it falls through to search and errors/handles.
     with pytest.raises(CatalogError):
         resolve(_catalog(app), "omarchy.clock", interactive=False)
+
+
+def test_install_by_exact_id(app, fake):
+    assert main(["install", "acme.weather", "-y"], app=app) == 0
+    assert fake.calls[0][1] == "acme.weather"
+
+
+def test_install_by_name_single_match(app, fake):
+    assert main(["install", "overview", "-y"], app=app) == 0
+    assert fake.calls[0][1] == "bob.overview"
+
+
+def test_install_ambiguous_name_with_yes_errors(app, fake, capsys):
+    assert main(["install", "bob", "-y"], app=app) == 1
+    assert "matches 2 plugins" in capsys.readouterr().err
+    assert fake.calls == []
+
+
+def test_install_no_place_flag(app, fake):
+    assert main(["install", "acme.weather", "-y", "--no-place"], app=app) == 0
+    _, plugin_id, opts = fake.calls[0]
+    assert opts.no_place is True
+
+
+def test_install_bar_flag_without_anchor(app, fake):
+    assert main(["install", "acme.weather", "-y", "--bar", "DP-2"], app=app) == 0
+    _, plugin_id, opts = fake.calls[0]
+    assert opts.bar == "DP-2" and opts.placement is None
+
+
+def test_install_unknown_name_clean_error(app, fake, capsys):
+    assert main(["install", "zzzznope", "-y"], app=app) == 1
+    assert "no plugin matches" in capsys.readouterr().err
