@@ -313,3 +313,11 @@ def test_append_then_remove_multiline_byte_exact():
 def test_remove_everywhere_strips_from_all_bars():
     placed = append_to_section(ARR, "custom/oalc-x", "right")
     assert "custom/oalc-x" not in remove_everywhere(placed, "custom/oalc-x")
+
+
+def test_remove_everywhere_duplicate_in_one_list_stays_valid_json():
+    import json as _json
+    cfg = '{\n  "modules-right": ["m", "m", "clock"]\n}\n'
+    out = remove_everywhere(cfg, "m")
+    _json.loads(out)  # must stay valid JSON (no overlapping-cut corruption)
+    assert out.count('"m"') <= 1

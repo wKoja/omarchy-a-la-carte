@@ -222,6 +222,8 @@ def remove_everywhere(text: str, module: str, bar: str | None = None) -> str:
                     cuts.append((item.start, modules.items[index + 1].start))
                 else:
                     cuts.append((item.start, item.end))
+                break  # oalc places a module at most once per list; taking the first
+                # occurrence keeps the cuts non-overlapping even on a hand-edited config
     for start, end in sorted(cuts, reverse=True):
         text = text[:start] + text[end:]
     return text
