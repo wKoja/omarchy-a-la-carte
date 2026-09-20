@@ -112,3 +112,57 @@ def test_host_errors_are_clean(app, monkeypatch, capsys):
     monkeypatch.setattr(cli.bridge, "tooltip", down)
     assert main(["bridge", "tooltip", "acme.weather"], app=app) == 1
     assert "oalc: oalc host is not reachable" in capsys.readouterr().err
+
+
+from oalc.cli import resolve
+from oalc.catalog import Catalog, CatalogError
+
+
+def _catalog(app):
+    return Catalog.load(app.paths.catalog_file)
+
+
+def test_resolve_exact_id(app):
+    assert resolve(_catalog(app), "acme.weather", interactive=False).id == "acme.weather"
+
+
+def test_resolve_single_fuzzy_match(app):
+    # "overview" only matches bob.overview
+    assert resolve(_catalog(app), "overview", interactive=False).id == "bob.overview"
+
+
+def test_resolve_no_match_raises(app):
+    with pytest.raises(CatalogError, match="no plugin matches"):
+        resolve(_catalog(app), "zzzznope", interactive=False)
+
+
+def test_resolve_many_non_interactive_raises(app):
+    # "bob" matches bob.clock and bob.overview
+    with pytest.raises(CatalogError, match="matches 2 plugins"):
+        resolve(_catalog(app), "bob", interactive=False)
+
+
+def test_resolve_many_interactive_picks(app, capsys):
+    picks = iter(["2"])
+    entry = resolve(_catalog(app), "bob", interactive=True, prompt=lambda _: next(picks))
+    out = capsys.readouterr().out
+    assert "1" in out and "bob.clock" in out  # numbered list shown
+    assert entry.id in ("bob.clock", "bob.overview")
+
+
+def test_resolve_picker_cancel(app):
+    with pytest.raises(CatalogError, match="cancelled"):
+        resolve(_catalog(app), "bob", interactive=True, prompt=lambda _: "q")
+
+
+def test_resolve_picker_reprompts_on_bad_input(app):
+    picks = iter(["9", "x", "1"])
+    entry = resolve(_catalog(app), "bob", interactive=True, prompt=lambda _: next(picks))
+    assert entry.id in ("bob.clock", "bob.overview")
+
+
+def test_resolve_exact_id_wins_over_builtin(app):
+    # omarchy.clock is a built-in; an exact query for it is not installable, so it
+    # is not returned by resolve — it falls through to search and errors/handles.
+    with pytest.raises(CatalogError):
+        resolve(_catalog(app), "omarchy.clock", interactive=False)

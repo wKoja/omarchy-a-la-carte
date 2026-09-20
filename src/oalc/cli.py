@@ -23,6 +23,8 @@ ERRORS = (
     PipelineError, SettingsError, WaybarError,
 )
 
+PICKER_LIMIT = 25
+
 
 @dataclass
 class App:
@@ -70,6 +72,42 @@ def lookup(paths: Paths, plugin_id: str) -> Entry:
     if entry is None:
         raise CatalogError(f"unknown plugin id '{plugin_id}' (try 'oalc search')")
     return entry
+
+
+def _pick(hits: list[Entry], out: TextIO, prompt) -> Entry:
+    shown = hits[:PICKER_LIMIT]
+    for i, e in enumerate(shown, 1):
+        mark = "✓" if e.verified else " "
+        print(f"  {i:2} {mark} {e.id:40} {e.kind:12} ★{e.stars:<5} {e.description[:50]}", file=out)
+    if len(hits) > PICKER_LIMIT:
+        print(f"  … {len(hits) - PICKER_LIMIT} more; refine your query", file=out)
+    while True:
+        try:
+            choice = prompt("==> pick a number (q to cancel): ").strip()
+        except EOFError:
+            raise CatalogError("cancelled")
+        if choice in ("", "q", "Q"):
+            raise CatalogError("cancelled")
+        if choice.isdigit() and 1 <= int(choice) <= len(shown):
+            return shown[int(choice) - 1]
+        print(f"  not a choice between 1 and {len(shown)}", file=out)
+
+
+def resolve(catalog: Catalog, query: str, *, interactive: bool, out: TextIO | None = None, prompt=input) -> Entry:
+    """Turn a CLI plugin argument into a catalog Entry: exact id, else search."""
+    if out is None:
+        out = sys.stdout
+    entry = catalog.get(query)
+    if entry is not None and not entry.builtin:
+        return entry
+    hits = catalog.search(query)
+    if not hits:
+        raise CatalogError(f"no plugin matches '{query}' (try 'oalc search')")
+    if len(hits) == 1:
+        return hits[0]
+    if not interactive:
+        raise CatalogError(f"'{query}' matches {len(hits)} plugins; pass an exact id or run without -y")
+    return _pick(hits, out, prompt)
 
 
 def placement_from(args) -> Placement | None:
