@@ -184,6 +184,22 @@ def test_remove_restores_the_config(env):
     assert json.loads((env.paths.waybar / "oalc.json").read_text()) == {}
 
 
+def test_add_append_places_on_all_bars(env):
+    placed = env.wb.add("cffi/oalc-cat", {"id": "x"}, Placement("append", section="left"))
+    assert placed is True
+    bars = json.loads((env.paths.waybar / "config").read_text())
+    assert bars[0]["modules-left"][-1] == "cffi/oalc-cat"
+    assert bars[1]["modules-left"][-1] == "cffi/oalc-cat"
+
+
+def test_remove_append_strips_from_all_bars(env):
+    p = Placement("append", section="left")
+    env.wb.add("cffi/oalc-cat", {"id": "x"}, p)
+    env.wb.remove("cffi/oalc-cat", p)
+    bars = json.loads((env.paths.waybar / "config").read_text())
+    assert all("cffi/oalc-cat" not in b.get("modules-left", []) for b in bars)
+
+
 def test_config_file_from_running_waybar(env):
     fake_waybar(env.proc, 42, argv=("waybar", "-c", "/x/cfg.jsonc", "--style=/x/s.css"))
     assert str(env.wb.config_file()) == "/x/cfg.jsonc"

@@ -381,7 +381,10 @@ class Waybar:
         placed = False
         if placement:
             try:
-                new = place(new, name, placement)
+                if placement.mode == "append":
+                    new = append_to_section(new, name, placement.section, placement.bar)
+                else:
+                    new = place(new, name, placement)
                 placed = True
             except WaybarError as exc:
                 self.say(f"{exc}; add \"{name}\" to a modules list in {config} by hand")
@@ -400,7 +403,10 @@ class Waybar:
             return
         config = self.config_file()
         try:
-            new = unplace(config.read_text(), name, placement)
+            if placement.mode == "append":
+                new = remove_everywhere(config.read_text(), name, placement.bar)
+            else:
+                new = unplace(config.read_text(), name, placement)
         except JsonSpanError as exc:
             raise ManualEdit(f"oalc can't edit {config} ({exc}); remove \"{name}\" from its modules list") from exc
         self.edit(config, new)
