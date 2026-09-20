@@ -83,6 +83,8 @@ class InstallOptions:
     render: str | None = None  # override the analyzer's Waybar route
     scale: int | None = None  # override the pixel capture scale
     placement: Placement | None = None
+    bar: str | None = None  # --bar OUTPUT (also scopes the default append)
+    no_place: bool = False  # define the module but edit no modules list
 
 
 @dataclass
@@ -183,13 +185,13 @@ class Installer:
         record = installed.get(manifest.id) or {"module": None, "placement": None}
         record.update(commit=insp.commit, commitSource=insp.choice.source)
         if is_bar:
-            self._add_to_waybar(manifest.id, route, scale, height, opts.placement, record)
+            self._add_to_waybar(manifest.id, route, scale, height, section, opts, record)
         installed[manifest.id] = record
         save_installed(self.paths.installed_file, installed)
         self.say(f"installed {manifest.id}")
 
     def _add_to_waybar(self, plugin_id: str, route: str, scale: int, height: int,
-                       placement: Placement | None, record: dict) -> None:
+                       section: str, opts: "InstallOptions", record: dict) -> None:
         old = record.get("module")
         prefix = "custom/" if route == "text" else "cffi/"
         if old and not old.startswith(prefix):
@@ -200,8 +202,11 @@ class Installer:
             definition = text_module(self.install.oalc_bin, plugin_id)
         else:
             definition = pixel_module(self.install.waybar_module, plugin_id, height, scale)
+        placement = opts.placement
         if record.get("placement"):
             placement = None  # placed by an earlier install; keep it
+        elif placement is None and not opts.no_place:
+            placement = Placement("append", section=section, bar=opts.bar)  # default: the plugin's section
         try:
             placed = self.waybar.add(name, definition, placement)
         except WaybarError as exc:

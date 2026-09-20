@@ -234,6 +234,39 @@ def test_update_skips_red_grade_and_continues(world):
     assert read(world.paths.plugins_dir / "acme.other" / ".oalc.json")["commit"] == second2
 
 
+def test_install_no_flag_appends_to_declared_section(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather", section="right")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    p = world.paths
+    right = read(p.waybar / "config")[0]["modules-right"]
+    assert right[-1] == "custom/oalc-weather"  # appended at the end
+    assert read(p.installed_file)["acme.weather"]["placement"] == {
+        "mode": "append", "anchor": "", "bar": None, "section": "right"}
+
+
+def test_install_left_widget_appends_to_left(world):
+    repo, sha = make_plugin(world.tmp, "acme.cat", qml=PIXEL_QML, section="left")
+    world.installer.install_plugin(entry(repo, sha, id="acme.cat"), InstallOptions(yes=True))
+    assert read(world.paths.waybar / "config")[0]["modules-left"][-1] == "cffi/oalc-cat"
+
+
+def test_no_place_defines_but_does_not_place(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather", section="right")
+    before = (world.paths.waybar / "config").read_text()
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True, no_place=True))
+    assert "custom/oalc-weather" not in (world.paths.waybar / "config").read_text()
+    assert "custom/oalc-weather" in read(world.paths.waybar / "oalc.json")
+    assert read(world.paths.installed_file)["acme.weather"]["placement"] is None
+
+
+def test_remove_after_default_install_restores_config(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather", section="right")
+    with_include = add_include(CONFIG, str(world.paths.waybar / "oalc.json"))
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    world.installer.remove_plugin("acme.weather")
+    assert (world.paths.waybar / "config").read_text() == with_include
+
+
 def test_remove_cleans_orphaned_waybar_module(world):
     # Simulates an install that wrote the module into oalc.json but failed
     # before installed.json recorded it: the plugin's files are in place,
