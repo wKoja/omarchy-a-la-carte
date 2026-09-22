@@ -185,9 +185,9 @@ def _target_list(bar: Span, section: str) -> Span | None:
 
 
 def append_to_section(text: str, module: str, section: str, bar: str | None = None) -> str:
-    """Append `module` to the end of each bar's declared section (with fallback).
-
-    Splices bars from the end so earlier offsets stay valid. Idempotent.
+    """Insert `module` before the last item of each bar's declared section (with fallback),
+    so it never becomes the last/rightmost widget. Splices bars from the end so earlier
+    offsets stay valid. Idempotent.
     """
     quoted = json.dumps(module)
     for span in reversed(bars(text)):
@@ -196,10 +196,16 @@ def append_to_section(text: str, module: str, section: str, bar: str | None = No
         target = _target_list(span, section)
         if target is None or module in target.value:
             continue
-        if target.items:
-            text = text[: target.items[-1].end] + f", {quoted}" + text[target.items[-1].end :]
-        else:
-            text = text[: target.start + 1] + quoted + text[target.start + 1 :]
+        items = target.items
+        if len(items) >= 2:  # before the last item, left separator (byte-exact removal)
+            at = items[-2].end
+            text = text[:at] + f", {quoted}" + text[at:]
+        elif len(items) == 1:  # before the only item, right separator
+            at = items[0].start
+            text = text[:at] + f"{quoted}, " + text[at:]
+        else:  # empty list
+            at = target.start + 1
+            text = text[:at] + quoted + text[at:]
     return text
 
 

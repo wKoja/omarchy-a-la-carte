@@ -188,8 +188,8 @@ def test_add_append_places_on_all_bars(env):
     placed = env.wb.add("cffi/oalc-cat", {"id": "x"}, Placement("append", section="left"))
     assert placed is True
     bars = json.loads((env.paths.waybar / "config").read_text())
-    assert bars[0]["modules-left"][-1] == "cffi/oalc-cat"
-    assert bars[1]["modules-left"][-1] == "cffi/oalc-cat"
+    assert bars[0]["modules-left"] == ["custom/ws1", "cffi/oalc-cat", "custom/layout"]
+    assert bars[1]["modules-left"] == ["cffi/oalc-cat", "custom/layout"]
 
 
 def test_remove_append_strips_from_all_bars(env):
@@ -253,32 +253,32 @@ ARR = ('[\n  {"output": "A", "modules-right": ["clock"]},\n'
 
 def test_append_to_section_object():
     out = append_to_section(OBJ, "cffi/oalc-cat", "right")
-    assert json.loads(out)["modules-right"] == ["clock", "tray", "cffi/oalc-cat"]
+    assert json.loads(out)["modules-right"] == ["clock", "cffi/oalc-cat", "tray"]
 
 
 def test_append_to_section_all_bars():
     out = append_to_section(ARR, "custom/oalc-x", "right")
     bars = json.loads(out)
-    assert bars[0]["modules-right"] == ["clock", "custom/oalc-x"]
-    assert bars[1]["modules-right"] == ["net", "custom/oalc-x"]
+    assert bars[0]["modules-right"] == ["custom/oalc-x", "clock"]
+    assert bars[1]["modules-right"] == ["custom/oalc-x", "net"]
 
 
 def test_append_to_section_one_bar_only():
     out = append_to_section(ARR, "custom/oalc-x", "right", bar="B")
     bars = json.loads(out)
     assert "custom/oalc-x" not in bars[0]["modules-right"]
-    assert bars[1]["modules-right"] == ["net", "custom/oalc-x"]
+    assert bars[1]["modules-right"] == ["custom/oalc-x", "net"]
 
 
 def test_append_to_section_falls_back_to_right():
     # no modules-center exists, so a center widget lands in modules-right
     out = append_to_section(OBJ, "custom/oalc-x", "center")
-    assert json.loads(out)["modules-right"][-1] == "custom/oalc-x"
+    assert json.loads(out)["modules-right"] == ["clock", "custom/oalc-x", "tray"]
 
 
 def test_append_to_section_left():
     out = append_to_section(OBJ, "custom/oalc-x", "left")
-    assert json.loads(out)["modules-left"] == ["ws", "custom/oalc-x"]
+    assert json.loads(out)["modules-left"] == ["custom/oalc-x", "ws"]
 
 
 def test_append_is_idempotent():
@@ -321,3 +321,12 @@ def test_remove_everywhere_duplicate_in_one_list_stays_valid_json():
     out = remove_everywhere(cfg, "m")
     _json.loads(out)  # must stay valid JSON (no overlapping-cut corruption)
     assert out.count('"m"') <= 1
+
+
+def test_append_lands_before_last_not_at_edge():
+    cfg = '{\n  "modules-right": ["a", "b", "clock", "tray"]\n}\n'
+    out = append_to_section(cfg, "custom/oalc-x", "right")
+    right = __import__("json").loads(out)["modules-right"]
+    assert right == ["a", "b", "clock", "custom/oalc-x", "tray"]
+    assert right[-1] != "custom/oalc-x"  # never the edge
+    assert remove_everywhere(out, "custom/oalc-x") == cfg  # still byte-exact

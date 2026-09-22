@@ -239,7 +239,7 @@ def test_install_no_flag_appends_to_declared_section(world):
     world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
     p = world.paths
     right = read(p.waybar / "config")[0]["modules-right"]
-    assert right[-1] == "custom/oalc-weather"  # appended at the end
+    assert right == ["custom/weather", "custom/oalc-weather", "clock"]  # before the last item
     assert read(p.installed_file)["acme.weather"]["placement"] == {
         "mode": "append", "anchor": "", "bar": None, "section": "right"}
 
@@ -247,7 +247,7 @@ def test_install_no_flag_appends_to_declared_section(world):
 def test_install_left_widget_appends_to_left(world):
     repo, sha = make_plugin(world.tmp, "acme.cat", qml=PIXEL_QML, section="left")
     world.installer.install_plugin(entry(repo, sha, id="acme.cat"), InstallOptions(yes=True))
-    assert read(world.paths.waybar / "config")[0]["modules-left"][-1] == "cffi/oalc-cat"
+    assert read(world.paths.waybar / "config")[0]["modules-left"] == ["cffi/oalc-cat", "custom/layout"]
 
 
 def test_no_place_defines_but_does_not_place(world):
