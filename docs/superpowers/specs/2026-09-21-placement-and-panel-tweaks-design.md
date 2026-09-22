@@ -1,5 +1,10 @@
 # oalc placement & panel tweaks — design
 
+> **Feature 2 (panels open under the widget) was DROPPED on 2026-09-22.** Clearing a
+> plugin's `centerOnBar` made a real panel (weather-radar's full-screen keyboard panel)
+> open mispositioned and undismissable, freezing input. Overriding the plugin author's
+> centering is too risky per-plugin; only Feature 1 (placement) shipped.
+
 Date: 2026-09-21. Status: approved in brainstorming, pending spec review.
 
 Two small follow-ups from using the new default placement live: the default append landed

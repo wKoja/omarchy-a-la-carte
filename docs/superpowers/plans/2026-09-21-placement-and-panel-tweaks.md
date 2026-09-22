@@ -2,7 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** the default `oalc install` append lands the widget before the last item of its section (never at the monitor edge), and a clicked widget's panel opens under the widget even when the plugin sets `centerOnBar`.
+**Goal:** the default `oalc install` append lands the widget before the last item of its section (never at the monitor edge).
+
+> **Task 2 (panels open under the widget) was DROPPED after it froze a real panel; only Task 1 shipped and merged. Task 3's panel check is moot.**
 
 **Architecture:** One-function change in `oalc.waybar` (`append_to_section` inserts before the last item, keeping byte-exact removal), and a few lines in the host `OalcBridge.qml` (`retarget` clears a truthy `centerOnBar` on the panels it re-anchors). Then a live rebuild + reinstall to verify on the real bar.
 
