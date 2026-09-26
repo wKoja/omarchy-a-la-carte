@@ -1,3 +1,5 @@
+import io
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -7,6 +9,11 @@ from oalc.bridge import BridgeError
 from oalc.cli import App, main
 from oalc.paths import Install, Paths
 from oalc.waybar import Placement
+
+
+class TtyStringIO(io.StringIO):
+    def isatty(self):
+        return True
 
 
 @pytest.fixture
@@ -40,6 +47,7 @@ def fake(app):
 
 
 def test_search_prints_hits(app, capsys):
+    app.out = sys.stdout  # capsys swaps sys.stdout after the (setup-phase) `app` fixture built it
     assert main(["search", "clock"], app=app) == 0
     out = capsys.readouterr().out
     assert "bob.clock" in out
@@ -51,6 +59,7 @@ def test_search_no_hits_exits_1(app):
 
 
 def test_info(app, capsys):
+    app.out = sys.stdout  # capsys swaps sys.stdout after the (setup-phase) `app` fixture built it
     assert main(["info", "acme.weather"], app=app) == 0
     assert "https://github.com/acme/weather" in capsys.readouterr().out
 
@@ -85,6 +94,7 @@ def test_remove(app, fake):
 
 
 def test_list(app, fake, capsys):
+    app.out = sys.stdout  # capsys swaps sys.stdout after the (setup-phase) `app` fixture built it
     fake.rows = [{"id": "acme.weather", "commit": "a" * 40, "commitSource": "listing", "grade": "green",
                   "route": "text", "module": "custom/oalc-weather"}]
     assert main(["list"], app=app) == 0
@@ -199,3 +209,20 @@ def test_install_bar_flag_without_anchor(app, fake):
 def test_install_unknown_name_clean_error(app, fake, capsys):
     assert main(["install", "zzzznope", "-y"], app=app) == 1
     assert "no plugin matches" in capsys.readouterr().err
+
+
+def test_list_and_host_use_emoji_on_a_tty(tmp_path, catalog_file, monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    paths = Paths.from_env({"HOME": str(tmp_path / "home"), "OALC_RUNTIME_DIR": str(tmp_path / "rt")})
+    paths.cache.mkdir(parents=True)
+    paths.catalog_file.write_text(catalog_file.read_text())
+    out = TtyStringIO()
+    app = App(paths, Install(tmp_path / "prefix"), out=out)
+    app.installer = FakeInstaller()
+    app.installer.rows = [{"id": "acme.weather", "commit": "a" * 40, "commitSource": "listing",
+                           "grade": "green", "route": "text", "module": "custom/oalc-weather"}]
+    app.host = SimpleNamespace(active=lambda: False)
+    assert main(["list"], app=app) == 0
+    v = out.getvalue()
+    assert "🟢 acme.weather" in v
+    assert "host: ⚫ stopped" in v

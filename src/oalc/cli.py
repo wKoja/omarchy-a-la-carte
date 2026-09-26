@@ -16,6 +16,7 @@ from oalc.manifest import ManifestError
 from oalc.paths import Install, Paths
 from oalc.pipeline import PipelineError, choose_commit, inspect, prepare
 from oalc.settings import Settings, SettingsError
+from oalc.style import Style
 from oalc.waybar import Placement, Waybar, WaybarError
 
 ERRORS = (
@@ -50,21 +51,25 @@ class App:
     def installer(self) -> Installer:
         return Installer(self.paths, self.install, self.settings, self.host, self.waybar, self.out)
 
+    @cached_property
+    def style(self) -> Style:
+        return Style.of(self.out)
 
-def print_entry(e: Entry) -> None:
-    print(f"{e.name} ({e.id})")
-    print(f"  kind:     {e.kind}")
-    print(f"  status:   {e.status}")
-    print(f"  repo:     {e.repo}")
-    print(f"  version:  {e.version or 'unknown'}")
-    print(f"  commit:   {e.listing_commit or 'unknown'} ({'verified' if e.verified else 'unverified'})")
+
+def print_entry(e: Entry, style: Style, out: TextIO) -> None:
+    print(f"{e.name} ({e.id})", file=out)
+    print(f"  kind:     {e.kind}", file=out)
+    print(f"  status:   {e.status}", file=out)
+    print(f"  repo:     {e.repo}", file=out)
+    print(f"  version:  {e.version or 'unknown'}", file=out)
+    print(f"  commit:   {e.listing_commit or 'unknown'} ({style.verified(e.verified)})", file=out)
     if e.newer_commit:
-        print(f"  newer:    {e.newer_commit} (marketplace check: {e.upstream_check}; use --newer)")
-    print(f"  tags:     {', '.join(e.tags)}")
-    print(f"  stars:    {e.stars}")
+        print(f"  newer:    {e.newer_commit} (marketplace check: {e.upstream_check}; use --newer)", file=out)
+    print(f"  tags:     {', '.join(e.tags)}", file=out)
+    print(f"  stars:    {e.stars}", file=out)
     if e.install_note:
-        print(f"  note:     {e.install_note}")
-    print(f"  {e.description}")
+        print(f"  note:     {e.install_note}", file=out)
+    print(f"  {e.description}", file=out)
 
 
 def lookup(paths: Paths, plugin_id: str) -> Entry:
@@ -133,14 +138,14 @@ def cmd_search(args, app: App) -> int:
     hits = Catalog.load(app.paths.catalog_file).search(args.query, kind=args.kind)
     for e in hits[: args.limit]:
         mark = "✓" if e.verified else " "
-        print(f"{mark} {e.id:45} {e.kind:12} ★{e.stars:<5} {e.description[:60]}")
+        print(f"{mark} {e.id:45} {e.kind:12} ★{e.stars:<5} {e.description[:60]}", file=app.out)
     if len(hits) > args.limit:
-        print(f"... {len(hits) - args.limit} more (use --limit)")
+        print(f"... {len(hits) - args.limit} more (use --limit)", file=app.out)
     return 0 if hits else 1
 
 
 def cmd_info(args, app: App) -> int:
-    print_entry(lookup(app.paths, args.id))
+    print_entry(lookup(app.paths, args.id), app.style, app.out)
     return 0
 
 
@@ -148,7 +153,7 @@ def cmd_inspect(args, app: App) -> int:
     entry = resolve_arg(app, args)
     insp = inspect(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} ({insp.choice.source})  ({insp.source})")
-    print("\n".join(report_lines(insp.report)))
+    print("\n".join(report_lines(insp.report, app.style)))
     return 0
 
 
@@ -156,7 +161,7 @@ def cmd_prepare(args, app: App) -> int:
     entry = resolve_arg(app, args)
     insp, staged, result = prepare(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} staged at {staged}")
-    print("\n".join(report_lines(insp.report)))
+    print("\n".join(report_lines(insp.report, app.style)))
     for rel, n in sorted(result.rewrites.items()):
         print(f"  stripped: {rel} ({n} path{'s' if n > 1 else ''})")
     for key in result.removed_manifest_keys:
@@ -183,12 +188,14 @@ def cmd_list(args, app: App) -> int:
     rows = app.installer.installed()
     for row in rows:
         print(
+            f"{app.style.grade_dot(row.get('grade', '?'))}"
             f"{row['id']:45} {row['commit'][:12]} {row.get('commitSource', '?'):8} "
-            f"{row.get('grade', '?'):6} {row.get('route') or '-':5} {row.get('module') or '-'}"
+            f"{row.get('grade', '?'):6} {row.get('route') or '-':5} {row.get('module') or '-'}",
+            file=app.out,
         )
     if not rows:
-        print("no plugins installed")
-    print(f"host: {'running' if app.host.active() else 'stopped'}")
+        print("no plugins installed", file=app.out)
+    print(f"host: {app.style.host_state(app.host.active())}", file=app.out)
     return 0
 
 
@@ -212,12 +219,12 @@ def cmd_host(args, app: App) -> int:
         app.host.restart()
     else:
         if not app.host.active():
-            print("oalc host: stopped")
+            print(f"oalc host: {app.style.host_state(False)}", file=app.out)
             return 1
-        print("oalc host: running")
+        print(f"oalc host: {app.style.host_state(True)}", file=app.out)
         for plugin_id, enabled in sorted(app.host.plugins().items()):
             if enabled and not plugin_id.startswith("omarchy."):
-                print(f"  {plugin_id}")
+                print(f"  {plugin_id}", file=app.out)
     return 0
 
 
@@ -331,7 +338,7 @@ def main(argv: list[str] | None = None, app: App | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except ERRORS as exc:
-        print(f"oalc: {exc}", file=sys.stderr)
+        print(Style.of(sys.stderr).fail(f"oalc: {exc}"), file=sys.stderr)
         return 1
 
 
