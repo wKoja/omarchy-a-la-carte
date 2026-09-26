@@ -14,6 +14,11 @@ from oalc.paths import Install, Paths
 from oalc.settings import Settings
 from oalc.waybar import Placement, Waybar, add_include, text_module
 
+class TtyStringIO(io.StringIO):
+    def isatty(self):
+        return True
+
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = '[\n  {\n    "output": "DP-2",\n    "modules-left": ["custom/layout"],\n    "modules-right": ["custom/weather", "clock"]\n  }\n]\n'
 TEXT_QML = 'import qs.Ui\nBarWidget { BarIconButton { text: "W" } }\n'
@@ -283,3 +288,25 @@ def test_remove_cleans_orphaned_waybar_module(world):
     assert read(p.waybar / "oalc.json") == {
         "custom/oalc-weather": text_module(world.install.oalc_bin, "acme.weather")}
     assert not (p.plugins_dir / "acme.orphan").exists()
+
+
+def test_install_summary_uses_emoji_on_a_tty(world, monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    world.installer.out = TtyStringIO()
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    out = world.installer.out.getvalue()
+    assert "🟢 compatibility: should work under the oalc host" in out
+    assert "📦 acme.weather 1.0.0 @" in out
+    assert "marketplace: ✅ verified" in out
+    assert "⚠️" in out  # the unsandboxed-code warning
+    assert "✅ installed acme.weather" in out
+
+
+def test_remove_uses_emoji_on_a_tty(world, monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    world.installer.out = TtyStringIO()
+    world.installer.remove_plugin("acme.weather")
+    assert "🗑️  removed acme.weather" in world.installer.out.getvalue()

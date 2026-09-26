@@ -14,12 +14,13 @@ from oalc.host import Host
 from oalc.paths import Install, Paths
 from oalc.pipeline import PROVENANCE_FILE, CommitChoice, Inspection, choose_commit, prepare
 from oalc.settings import Settings
+from oalc.style import Style
 from oalc.waybar import Placement, Waybar, WaybarError, module_name, pixel_module, text_module
 
 GRADE_TEXT = {
-    "green": "green: should work under the oalc host",
-    "yellow": "yellow: has native code or install scripts; manual setup likely",
-    "red": "red: calls Omarchy commands oalc can't provide",
+    "green": "should work under the oalc host",
+    "yellow": "has native code or install scripts; manual setup likely",
+    "red": "calls Omarchy commands oalc can't provide",
 }
 WARNING = (
     "Plugins are unsandboxed code that runs with your permissions. oalc installs exactly\n"
@@ -31,16 +32,16 @@ class InstallError(Exception):
     pass
 
 
-def report_lines(r: Report) -> list[str]:
+def report_lines(r: Report, style: Style) -> list[str]:
     lines = [
-        f"compatibility: {GRADE_TEXT[r.grade]}",
+        style.grade_line(r.grade, GRADE_TEXT[r.grade]),
         f"  kinds:    {', '.join(r.kinds)}",
         f"  hyprland: {'yes' if r.uses_hyprland else 'no'}",
     ]
     if r.route:
         lines.append(f"  waybar:   {r.route} route" + (f" at {r.scale}x" if r.route == "pixel" else ""))
     for cmd, ok in sorted(r.commands.items()):
-        lines.append(f"  command:  {cmd} ({'shimmed' if ok else 'UNSUPPORTED'})")
+        lines.append(style.command(cmd, ok))
     for p in sorted(r.omarchy_paths):
         lines.append(f"  path:     {p}")
     for f in r.native_files[:10]:
@@ -102,19 +103,23 @@ class Installer:
     def say(self, text: str = "") -> None:
         print(text, file=self.out)
 
+    @property
+    def style(self) -> Style:
+        return Style.of(self.out)
+
     # --- install -------------------------------------------------------------
 
     def install_plugin(self, entry: Entry, opts: InstallOptions) -> None:
         choice = choose_commit(entry, opts.newer, opts.commit)
         if choice.source == "listing" and entry.newer_commit:
-            self.say(
+            self.say(self.style.warn(
                 f"{entry.id} was listed at {(entry.listing_commit or 'HEAD')[:12]}; the marketplace has since "
                 f"checked {entry.newer_commit[:12]} (status: {entry.upstream_check})."
-            )
+            ))
             if not opts.yes and self.confirm("Install the newer commit?"):
                 choice = CommitChoice(entry.newer_commit, "upstream")
         if choice.source == "manual":
-            self.say(f"warning: {choice.sha} was not checked by the marketplace")
+            self.say(self.style.caution(f"{choice.sha} was not checked by the marketplace"))
         insp, staged, _ = prepare(entry, self.paths, choice, self.install.shims, self.schemes)
         try:
             self._check_grade(insp, opts.force)
@@ -134,14 +139,13 @@ class Installer:
             )
 
     def _summary(self, insp: Inspection) -> None:
-        verified = "verified" if insp.entry.verified else "unverified"
-        self.say(
+        self.say(self.style.pkg(
             f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} "
-            f"({insp.choice.source} commit; marketplace: {verified})"
-        )
-        for line in report_lines(insp.report):
+            f"({insp.choice.source} commit; marketplace: {self.style.verified(insp.entry.verified)})"
+        ))
+        for line in report_lines(insp.report, self.style):
             self.say(line)
-        self.say(WARNING)
+        self.say(self.style.warn(WARNING))
 
     def _bar_height(self) -> int:
         if self.settings.waybar_height is None:
@@ -188,7 +192,7 @@ class Installer:
             self._add_to_waybar(manifest.id, route, scale, height, section, opts, record)
         installed[manifest.id] = record
         save_installed(self.paths.installed_file, installed)
-        self.say(f"installed {manifest.id}")
+        self.say(self.style.installed(manifest.id))
 
     def _add_to_waybar(self, plugin_id: str, route: str, scale: int, height: int,
                        section: str, opts: "InstallOptions", record: dict) -> None:
@@ -240,7 +244,7 @@ class Installer:
         save_installed(self.paths.installed_file, installed)
         if self.host.active():
             self.host.restart()
-        self.say(f"removed {plugin_id}")
+        self.say(self.style.removed(plugin_id))
 
     def _remove_from_waybar(self, record: dict) -> None:
         name, placement = record["module"], record.get("placement")
