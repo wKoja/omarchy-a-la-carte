@@ -20,6 +20,12 @@ shell (pinned commit + our patches).
   boot); the pixel route's inherent delivery jitter vs a native render (event-driven
   frame push is the design's post-v0.1 fix — but note omacat looks janky on native
   Omarchy too, so it isn't an oalc regression).
+- CLI output now carries TTY-gated emoji on its glanceable signals (grade, command
+  support, verified, warnings, install/remove results, host state, errors) via
+  `src/oalc/style.py`'s `Style`; emoji only when stdout is a TTY and `NO_COLOR` is
+  unset, so piped/redirected output stays byte-identical to before. Spec
+  `docs/superpowers/specs/2026-09-25-emoji-output-design.md`, plan
+  `docs/superpowers/plans/2026-09-26-emoji-output.md`.
 
 ## Read first
 
