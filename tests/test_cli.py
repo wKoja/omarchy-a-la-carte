@@ -115,6 +115,15 @@ def test_bridge_scroll_needs_a_direction(app):
         main(["bridge", "scroll", "acme.weather", "sideways"], app=app)
 
 
+def test_host_enable_disable_dispatch(app):
+    calls = []
+    app.host = SimpleNamespace(enable=lambda: calls.append("enable"),
+                               disable=lambda: calls.append("disable"))
+    assert main(["host", "enable"], app=app) == 0
+    assert main(["host", "disable"], app=app) == 0
+    assert calls == ["enable", "disable"]
+
+
 def test_host_errors_are_clean(app, monkeypatch, capsys):
     def down(sock, plugin_id):
         raise BridgeError("oalc host is not reachable")

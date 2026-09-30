@@ -49,6 +49,14 @@ def test_restart_writes_env_and_restarts(paths):
                          ["systemctl", "--user", "restart", "oalc-host.service"]]
 
 
+def test_enable_and_disable(paths):
+    run = FakeRun()
+    make_host(paths, run).enable()
+    make_host(paths, run).disable()
+    assert run.calls == [["systemctl", "--user", "enable", "oalc-host.service"],
+                         ["systemctl", "--user", "disable", "oalc-host.service"]]
+
+
 def test_systemctl_failure_points_at_journal(paths):
     with pytest.raises(HostError, match="journalctl --user -u oalc-host"):
         make_host(paths, FakeRun([(0, ""), (1, "")])).start()

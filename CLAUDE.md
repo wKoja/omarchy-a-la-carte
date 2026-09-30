@@ -26,6 +26,13 @@ shell (pinned commit + our patches).
   unset, so piped/redirected output stays byte-identical to before. Spec
   `docs/superpowers/specs/2026-09-25-emoji-output-design.md`, plan
   `docs/superpowers/plans/2026-09-26-emoji-output.md`.
+- The host is now **enabled** on install (`_activate` calls `Host.enable()`), and
+  `oalc host enable`/`disable` expose it. Reason: a session-wide service sweep (the
+  user hit a daily `bing-wallpaper` → `hyprpaper` restart at 04:15 that stops the
+  batch of graphical-session services, oalc-host included) leaves a `disabled` host
+  down for hours — `Restart=always` never fires on a clean stop, so only the
+  `WantedBy=graphical-session.target` symlink pulls it back. While down, every oalc
+  Waybar module goes dark (text modules vanish, pixel modules freeze on last frame).
 
 ## Read first
 

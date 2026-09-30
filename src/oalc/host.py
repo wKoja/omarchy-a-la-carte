@@ -71,6 +71,15 @@ class Host:
     def stop(self) -> None:
         self._systemctl("stop")
 
+    def enable(self) -> None:
+        """Pull the host into graphical-session.target so it returns after a
+        session-wide service sweep (e.g. the daily wallpaper/hyprsunset
+        restart), which a clean stop would otherwise leave down for good."""
+        self._systemctl("enable")
+
+    def disable(self) -> None:
+        self._systemctl("disable")
+
     def active(self) -> bool:
         return self._systemctl("is-active", check=False).stdout.strip() == "active"
 

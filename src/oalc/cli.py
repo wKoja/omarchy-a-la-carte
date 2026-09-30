@@ -217,6 +217,10 @@ def cmd_host(args, app: App) -> int:
         app.host.stop()
     elif args.action == "restart":
         app.host.restart()
+    elif args.action == "enable":
+        app.host.enable()
+    elif args.action == "disable":
+        app.host.disable()
     else:
         if not app.host.active():
             print(f"oalc host: {app.style.host_state(False)}", file=app.out)
@@ -311,7 +315,7 @@ def build_parser() -> argparse.ArgumentParser:
     op.set_defaults(func=cmd_open)
 
     host = sub.add_parser("host", help="control oalc-host.service")
-    host.add_argument("action", choices=["start", "stop", "restart", "status"])
+    host.add_argument("action", choices=["start", "stop", "restart", "status", "enable", "disable"])
     host.set_defaults(func=cmd_host)
 
     br = sub.add_parser("bridge", help="talk to a widget in the host (used by Waybar)")

@@ -183,6 +183,10 @@ class Installer:
         # components for files replaced in place.
         self.say("restarting the oalc host")
         self.host.restart()
+        # Installing a plugin means the host is now load-bearing: enable it so a
+        # session-wide service sweep can't leave the widgets dead until the next
+        # manual start. Idempotent, so it's cheap to reassert on every install.
+        self.host.enable()
         self.host.wait_for_plugin(manifest.id)
 
         installed = load_installed(self.paths.installed_file)

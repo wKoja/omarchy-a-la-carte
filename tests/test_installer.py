@@ -65,10 +65,14 @@ def entry(repo, commit, **over):
 class FakeHost:
     def __init__(self):
         self.restarts = 0
+        self.enables = 0
         self.waited = []
 
     def restart(self):
         self.restarts += 1
+
+    def enable(self):
+        self.enables += 1
 
     def wait_for_plugin(self, plugin_id, timeout=10.0):
         self.waited.append(plugin_id)
@@ -113,7 +117,7 @@ def test_install_text_widget(world):
     assert config["bar"]["layout"]["right"] == [{"id": "acme.weather", "oalcRender": "text", "oalcScale": 1}]
     assert "omarchy.notifications" in config["disabledPlugins"]
     assert "size-horizontal = 40" in p.shell_toml.read_text()
-    assert (world.host.restarts, world.host.waited) == (1, ["acme.weather"])
+    assert (world.host.restarts, world.host.enables, world.host.waited) == (1, 1, ["acme.weather"])
     assert read(p.waybar / "oalc.json")["custom/oalc-weather"]["exec"].endswith("bridge watch acme.weather")
     assert read(p.waybar / "config")[0]["modules-right"] == ["custom/weather", "custom/oalc-weather", "clock"]
     assert read(p.installed_file)["acme.weather"] == {
