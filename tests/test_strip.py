@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from oalc.strip import rewrite_text, strip
+from oalc.strip import qualify_color, rewrite_text, strip
 
 
 @pytest.mark.parametrize(
@@ -66,4 +66,44 @@ def test_strip_is_idempotent(tmp_path):
 def test_strip_skips_binary_files(tmp_path):
     plugin = write_plugin(tmp_path)
     (plugin / "blob.json").write_bytes(b"\xff\xfe.config/omarchy")
+    assert strip(plugin).rewrites == {}
+
+
+QML = "import QtQuick\nimport qs.Commons\n\nItem {\n  color: Color.accent\n  border.color: Color.bar.text\n}\n"
+
+
+def test_qualify_color_aliases_commons_and_qualifies_bare_uses():
+    text, n = qualify_color(QML)
+    assert n == 2
+    assert text == ("import QtQuick\nimport qs.Commons\nimport qs.Commons as Commons\n\nItem {\n"
+                    "  color: Commons.Color.accent\n  border.color: Commons.Color.bar.text\n}\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Already qualified, as upstream's own shell is (omacom/omarchy#14553).
+        "import qs.Commons\nimport qs.Commons as Commons\nItem { color: Commons.Color.accent }\n",
+        # No qs.Commons import: a bare Color here may be Qt's own singleton.
+        "import QtQuick\nItem { color: Color.accent }\n",
+        # Only look-alikes.
+        "import qs.Commons\nItem { color: root.Color.x; c: myColor.r; ColorAnimation {} ; s: \"Color.qml\" }\n",
+    ],
+)
+def test_qualify_color_leaves_safe_files_alone(text):
+    assert qualify_color(text) == (text, 0)
+
+
+def test_qualify_color_reuses_an_existing_alias():
+    text, n = qualify_color("import qs.Commons\nimport qs.Commons as Commons\nItem { color: Color.accent }\n")
+    assert n == 1
+    assert text.count("import qs.Commons as Commons") == 1
+    assert "Commons.Color.accent" in text
+
+
+def test_strip_qualifies_color_in_qml_only_and_is_idempotent(tmp_path):
+    plugin = write_plugin(tmp_path, files={"Service.qml": QML, "lib/x.js": "var c = Color.accent\n"})
+    assert strip(plugin).rewrites == {"Service.qml": 2}
+    assert "Commons.Color.accent" in (plugin / "Service.qml").read_text()
+    assert (plugin / "lib/x.js").read_text() == "var c = Color.accent\n"
     assert strip(plugin).rewrites == {}

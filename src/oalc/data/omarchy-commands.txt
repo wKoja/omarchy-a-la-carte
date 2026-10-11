@@ -1,10 +1,20 @@
-# https://github.com/omacom/omarchy@8675600e9ea0c6b6011de378b0625172b9cfdd46
+# https://github.com/omacom/omarchy@b83d3df0840504299d3099ebf391eb8110527edd
 omarchy-agent
+omarchy-agent-account-add
+omarchy-agent-account-exec
+omarchy-agent-account-home
+omarchy-agent-account-list
+omarchy-agent-account-mode
+omarchy-agent-account-remove
+omarchy-agent-account-rename
+omarchy-agent-account-state
+omarchy-agent-account-use
 omarchy-agent-crash
 omarchy-agent-prompt
 omarchy-agent-usage-claude
 omarchy-agent-usage-codex
 omarchy-agent-usage-fireworks
+omarchy-agent-usage-grok
 omarchy-agent-usage-update
 omarchy-apply-hardware
 omarchy-apply-lock
@@ -49,6 +59,8 @@ omarchy-chromium-ytdlp-host
 omarchy-clipboard-open
 omarchy-clipboard-paste-file
 omarchy-clipboard-paste-text
+omarchy-cmd-browser-handoff
+omarchy-cmd-default-browser
 omarchy-cmd-missing
 omarchy-cmd-present
 omarchy-cmd-terminal-cwd
@@ -94,6 +106,7 @@ omarchy-hw-asus-expertbook-b9406
 omarchy-hw-asus-rog
 omarchy-hw-asus-zenbook-ux5406aa
 omarchy-hw-clamshell
+omarchy-hw-dell-xps13-dx13260-ptl
 omarchy-hw-dell-xps13-sidecar-amps
 omarchy-hw-dell-xps-haptic-touchpad
 omarchy-hw-dell-xps-oled
@@ -110,12 +123,14 @@ omarchy-hw-laptop
 omarchy-hw-laptop-closed
 omarchy-hw-match
 omarchy-hw-nvidia
+omarchy-hw-nvidia-display
 omarchy-hw-nvidia-gsp
 omarchy-hw-nvidia-without-gsp
 omarchy-hw-recover-internal-monitor
 omarchy-hw-surface
 omarchy-hw-touchpad
 omarchy-hw-touchscreen
+omarchy-hw-vm
 omarchy-hw-vulkan
 omarchy-hw-webcam
 omarchy-hyprland-focus-app
@@ -177,6 +192,7 @@ omarchy-install-openclaw-cli
 omarchy-install-preinstalls
 omarchy-install-service-1password
 omarchy-install-service-dropbox
+omarchy-install-service-microsoft
 omarchy-install-service-nordvpn
 omarchy-install-service-once
 omarchy-install-service-signal
@@ -315,6 +331,8 @@ omarchy-remove-security-sshd
 omarchy-remove-security-sudoless-docker
 omarchy-remove-service-1password
 omarchy-remove-service-dropbox
+omarchy-remove-service-microsoft
+omarchy-remove-service-ssh-agent
 omarchy-remove-service-sunshine
 omarchy-remove-service-tailscale
 omarchy-restart-app
@@ -334,9 +352,11 @@ omarchy-restart-trackpad
 omarchy-restart-wifi
 omarchy-restart-xcompose
 omarchy-screensaver
+omarchy-security-functions
 omarchy-setup-direct-boot
 omarchy-setup-security-fido2
 omarchy-setup-security-fingerprint
+omarchy-setup-security-ssh-agent
 omarchy-setup-security-sshd
 omarchy-setup-security-sudoless-docker
 omarchy-shell
@@ -361,9 +381,11 @@ omarchy-system-stats
 omarchy-system-wake
 omarchy-tailscale-receive
 omarchy-tailscale-send
+omarchy-theme-bg-boot-intro
 omarchy-theme-bg-cache
 omarchy-theme-bg-current
 omarchy-theme-bg-install
+omarchy-theme-bg-intro
 omarchy-theme-bg-next
 omarchy-theme-bg-set
 omarchy-theme-bg-switcher
@@ -383,7 +405,9 @@ omarchy-theme-set-browser-policy
 omarchy-theme-set-claude
 omarchy-theme-set-foot
 omarchy-theme-set-gnome
+omarchy-theme-set-herdr-machines
 omarchy-theme-set-hermes
+omarchy-theme-set-hunk
 omarchy-theme-set-keyboard
 omarchy-theme-set-keyboard-asus-rog
 omarchy-theme-set-keyboard-f16
@@ -396,6 +420,7 @@ omarchy-theme-set-vscode
 omarchy-theme-switcher
 omarchy-theme-update
 omarchy-toggle
+omarchy-toggle-animations
 omarchy-toggle-bar
 omarchy-toggle-crash-capture
 omarchy-toggle-enabled
@@ -407,6 +432,7 @@ omarchy-toggle-nightlight
 omarchy-toggle-notification-silencing
 omarchy-toggle-screensaver
 omarchy-toggle-suspend
+omarchy-toggle-theme-sync
 omarchy-toggle-touchpad
 omarchy-toggle-touchscreen
 omarchy-transcode

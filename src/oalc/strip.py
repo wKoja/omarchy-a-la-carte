@@ -14,6 +14,16 @@ PATH_RULES = [
 ]
 OMARCHY_ONLY_MANIFEST_KEYS = ("omarchy",)
 
+# Qt 6.12's QtQuick exports its own `Color` singleton, which shadows the host's
+# qs.Commons `Color` wherever QtQuick is also imported: theme colors read back
+# undefined (black text, white panels). Upstream qualified its shell as
+# `Commons.Color` (omacom/omarchy#14553) and left plugins to follow; do it for
+# them. A file without `import qs.Commons` is left alone, since a bare `Color`
+# there can only mean Qt's.
+COMMONS_IMPORT = re.compile(r"^([ \t]*)import qs\.Commons[ \t]*;?[ \t]*$", re.M)
+COMMONS_ALIAS = re.compile(r"^[ \t]*import qs\.Commons[ \t]+as[ \t]+Commons\b", re.M)
+BARE_COLOR = re.compile(r"(?<![\w.])Color\.(?!qml\b)")
+
 
 @dataclass
 class StripResult:
@@ -29,6 +39,17 @@ def rewrite_text(text: str) -> tuple[str, int]:
     return text, total
 
 
+def qualify_color(text: str) -> tuple[str, int]:
+    """Qualify bare `Color.` as `Commons.Color.` in QML that imports qs.Commons."""
+    found = COMMONS_IMPORT.search(text)
+    if not found or not BARE_COLOR.search(text):
+        return text, 0
+    if not COMMONS_ALIAS.search(text):
+        alias = f"\n{found.group(1)}import qs.Commons as Commons"
+        text = text[: found.end()] + alias + text[found.end():]
+    return BARE_COLOR.subn("Commons.Color.", text)
+
+
 def strip(plugin_dir: Path) -> StripResult:
     """Rewrite Omarchy-specific paths and manifest keys in place. Idempotent."""
     result = StripResult()
@@ -38,6 +59,9 @@ def strip(plugin_dir: Path) -> StripResult:
         if not is_code(path) or (text := read_text(path)) is None:
             continue
         new, n = rewrite_text(text)
+        if path.suffix == ".qml":
+            new, qualified = qualify_color(new)
+            n += qualified
         if n:
             path.write_text(new)
             result.rewrites[str(path.relative_to(plugin_dir))] = n

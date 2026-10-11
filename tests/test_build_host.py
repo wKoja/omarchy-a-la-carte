@@ -7,6 +7,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = os.environ.get("OALC_OMARCHY_SRC")
+PIN = next(l for l in (ROOT / "host/UPSTREAM").read_text().splitlines() if not l.startswith("#")).split()[1]
 
 pytestmark = pytest.mark.skipif(not SRC, reason="set OALC_OMARCHY_SRC to a checkout of the pinned Omarchy commit")
 
@@ -27,7 +28,7 @@ def test_build_host_applies_patches(tmp_path):
     assert '"/.config/oalc"' in (out / "shell/shell.qml").read_text()
     assert "omarchy.notifications" in (out / "config/omarchy/shell.json").read_text()
     assert (out / "LICENSE").is_file()
-    assert (out / "UPSTREAM").read_text().split()[1] == "8675600e9ea0c6b6011de378b0625172b9cfdd46"
+    assert (out / "UPSTREAM").read_text().split()[1] == PIN
 
 
 def test_build_host_reports_patch_failure(tmp_path):

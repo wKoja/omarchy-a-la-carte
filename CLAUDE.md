@@ -33,6 +33,13 @@ shell (pinned commit + our patches).
   down for hours — `Restart=always` never fires on a clean stop, so only the
   `WantedBy=graphical-session.target` symlink pulls it back. While down, every oalc
   Waybar module goes dark (text modules vanish, pixel modules freeze on last frame).
+- **Qt 6.12 `Color` collision** (2026-10-11): Qt 6.12's QtQuick exports its own `Color`
+  singleton, which shadows `qs.Commons` `Color` in any file importing QtQuick — every
+  theme color reads `undefined` (black text, white panels). Host fixed by bumping the
+  pin to upstream's fix (omacom/omarchy#14553, `Commons.Color` qualification); plugins
+  fixed at install by `strip.qualify_color` (adds `import qs.Commons as Commons`,
+  rewrites bare `Color.`), since upstream left third-party plugins to fix themselves.
+  Plugins installed before this need re-stripping (reinstall/update).
 
 ## Read first
 
@@ -89,4 +96,5 @@ the old names (`alc`, `alacarte`, `alacarte-proto`). Don't copy those names forw
   `upstreamValidatedCommit` works (weather-radar: CARTO tiles now need an API key; panel
   couldn't close). Hence the `--newer` option in the design.
 - Catalog: `https://raw.githubusercontent.com/omacom/omarchy-plugin-marketplace/main/site/catalog.json`.
-  Omarchy pin: `omacom/omarchy` `quattro@8675600e9ea0c6b6011de378b0625172b9cfdd46`.
+  Omarchy pin: `omacom/omarchy` `quattro@b83d3df0840504299d3099ebf391eb8110527edd` (bumped from
+  `8675600` on 2026-10-11 for the Qt 6.12 `Color` fix; our 3 patches applied unchanged).
