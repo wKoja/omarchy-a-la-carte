@@ -9,7 +9,7 @@ url="https://plugins.omarchy.org"
 license=(MIT)
 depends=(quickshell python git jq curl libnotify gtk3 glib2 systemd)
 makedepends=(gcc make pkgconf)
-_omarchy=8675600e9ea0c6b6011de378b0625172b9cfdd46
+_omarchy=b83d3df0840504299d3099ebf391eb8110527edd
 source=("omarchy::git+https://github.com/omacom/omarchy.git#commit=$_omarchy")
 sha256sums=(SKIP)
 
