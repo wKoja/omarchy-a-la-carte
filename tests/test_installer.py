@@ -192,6 +192,16 @@ def test_remove_unknown_plugin(world):
         world.installer.remove_plugin("acme.nope")
 
 
+@pytest.mark.parametrize("bad", ["", ".", "..", "../..", "a/b", "/etc", "acme..x"])
+def test_remove_rejects_ids_that_are_not_plugin_ids(world, bad):
+    keep = world.paths.plugins_dir / "acme.keep"
+    keep.mkdir(parents=True)
+    with pytest.raises(InstallError, match="not a plugin id"):
+        world.installer.remove_plugin(bad)
+    assert keep.is_dir()
+    assert world.paths.config.is_dir()
+
+
 def test_reinstall_keeps_a_single_placement(world):
     repo, sha = make_plugin(world.tmp, "acme.weather")
     opts = InstallOptions(yes=True, placement=Placement("after", "custom/weather"))

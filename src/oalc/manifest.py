@@ -21,6 +21,11 @@ class ManifestError(Exception):
     pass
 
 
+def is_plugin_id(value: object) -> bool:
+    """A plain plugin id: safe to use as a single path component."""
+    return isinstance(value, str) and bool(ID_RE.match(value)) and ".." not in value
+
+
 @dataclass(frozen=True)
 class Manifest:
     id: str
@@ -49,7 +54,7 @@ def validate(plugin_dir: Path) -> Manifest:
             raise ManifestError(f"manifest missing required field '{field}'")
 
     pid = data["id"]
-    if not isinstance(pid, str) or not ID_RE.match(pid) or ".." in pid:
+    if not is_plugin_id(pid):
         raise ManifestError(f"invalid plugin id '{pid}'")
     if pid.startswith("omarchy."):
         raise ManifestError(f"plugin id '{pid}' uses the reserved omarchy.* namespace")

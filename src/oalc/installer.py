@@ -11,6 +11,7 @@ from oalc import layout
 from oalc.analyze import Report
 from oalc.catalog import Catalog, Entry
 from oalc.host import Host
+from oalc.manifest import is_plugin_id
 from oalc.paths import Install, Paths
 from oalc.pipeline import PROVENANCE_FILE, CommitChoice, Inspection, choose_commit, prepare
 from oalc.settings import Settings
@@ -231,6 +232,10 @@ class Installer:
     # --- remove ---------------------------------------------------------------
 
     def remove_plugin(self, plugin_id: str) -> None:
+        # The id becomes a path under plugins_dir that gets rmtree'd: "..", "."
+        # or "" would take out far more than one plugin.
+        if not is_plugin_id(plugin_id):
+            raise InstallError(f"'{plugin_id}' is not a plugin id")
         installed = load_installed(self.paths.installed_file)
         record = installed.pop(plugin_id, None)
         dest = self.paths.plugins_dir / plugin_id

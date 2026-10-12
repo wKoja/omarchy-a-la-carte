@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from oalc.manifest import ID_RE
+from oalc.manifest import is_plugin_id
 
 CATALOG_URL = (
     "https://raw.githubusercontent.com/omacom/omarchy-plugin-marketplace/main/site/catalog.json"
@@ -84,7 +84,7 @@ class Catalog:
                 continue
             # entry.id becomes a path component (staged_dir / entry.id, then
             # rmtree), so reject anything that isn't a plain manifest-style id.
-            if not isinstance(entry.id, str) or not ID_RE.match(entry.id) or ".." in entry.id:
+            if not is_plugin_id(entry.id):
                 continue
             entries.append(entry)
         return cls(entries)
