@@ -10,6 +10,7 @@ from oalc.manifest import is_plugin_id
 CATALOG_URL = (
     "https://raw.githubusercontent.com/omacom/omarchy-plugin-marketplace/main/site/catalog.json"
 )
+DOWNLOAD_TIMEOUT = 30  # seconds; a stalled connection must not hang `oalc update`
 
 
 class CatalogError(Exception):
@@ -93,7 +94,11 @@ class Catalog:
     def load(cls, path: Path) -> "Catalog":
         if not path.exists():
             raise CatalogError(f"no catalog at {path}; run 'oalc catalog update' first")
-        return cls.from_json(json.loads(path.read_text()))
+        try:
+            data = json.loads(path.read_text())
+        except ValueError as exc:
+            raise CatalogError(f"{path} is not valid JSON ({exc}); run 'oalc catalog update'") from exc
+        return cls.from_json(data)
 
     def __len__(self) -> int:
         return len(self._entries)
@@ -119,9 +124,16 @@ class Catalog:
 
 
 def download(dest: Path, url: str = CATALOG_URL, opener: Callable = urllib.request.urlopen) -> Catalog:
-    with opener(url) as resp:
-        raw = resp.read()
-    catalog = Catalog.from_json(json.loads(raw))
+    try:
+        with opener(url, timeout=DOWNLOAD_TIMEOUT) as resp:
+            raw = resp.read()
+    except OSError as exc:  # URLError, timeouts and resets are all OSErrors
+        raise CatalogError(f"cannot download the catalog from {url}: {exc}") from exc
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise CatalogError(f"the catalog at {url} is not valid JSON: {exc}") from exc
+    catalog = Catalog.from_json(data)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".tmp")
     tmp.write_bytes(raw)

@@ -202,6 +202,21 @@ def test_remove_rejects_ids_that_are_not_plugin_ids(world, bad):
     assert world.paths.config.is_dir()
 
 
+def test_corrupt_installed_file_is_an_install_error(world):
+    world.paths.installed_file.parent.mkdir(parents=True, exist_ok=True)
+    world.paths.installed_file.write_text("{trunc")
+    with pytest.raises(InstallError, match="installed.json"):
+        world.installer.remove_plugin("acme.nope")
+
+
+def test_corrupt_provenance_is_an_install_error(world):
+    plugin = world.paths.plugins_dir / "acme.broken"
+    plugin.mkdir(parents=True)
+    (plugin / ".oalc.json").write_text("{trunc")
+    with pytest.raises(InstallError, match="acme.broken"):
+        world.installer.installed()
+
+
 def test_reinstall_keeps_a_single_placement(world):
     repo, sha = make_plugin(world.tmp, "acme.weather")
     opts = InstallOptions(yes=True, placement=Placement("after", "custom/weather"))

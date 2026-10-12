@@ -68,7 +68,12 @@ def show_diff(old: Path, new: Path) -> None:
 
 
 def load_installed(path: Path) -> dict:
-    return json.loads(path.read_text()) if path.exists() else {}
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text())
+    except ValueError as exc:
+        raise InstallError(f"{path} is not valid JSON: {exc}") from exc
 
 
 def save_installed(path: Path, installed: dict) -> None:
@@ -276,8 +281,13 @@ class Installer:
             return rows
         for plugin_dir in sorted(self.paths.plugins_dir.iterdir()):
             prov = plugin_dir / PROVENANCE_FILE
-            if prov.is_file():
-                rows.append({**json.loads(prov.read_text()), "module": (records.get(plugin_dir.name) or {}).get("module")})
+            if not prov.is_file():
+                continue
+            try:
+                data = json.loads(prov.read_text())
+            except ValueError as exc:
+                raise InstallError(f"{prov} is not valid JSON ({exc}); reinstall {plugin_dir.name}") from exc
+            rows.append({**data, "module": (records.get(plugin_dir.name) or {}).get("module")})
         return rows
 
     def update(self, catalog: Catalog, ids: list[str], yes: bool = False) -> None:

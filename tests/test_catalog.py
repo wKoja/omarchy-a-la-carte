@@ -1,5 +1,6 @@
 import io
 import json
+import urllib.error
 
 import pytest
 
@@ -56,7 +57,7 @@ def test_search_by_tag_and_kind(catalog_file):
 def test_download_writes_file(tmp_path, catalog_data):
     raw = json.dumps(catalog_data).encode()
     dest = tmp_path / "cache" / "catalog.json"
-    cat = download(dest, url="x", opener=lambda url: io.BytesIO(raw))
+    cat = download(dest, url="x", opener=lambda url, **kw: io.BytesIO(raw))
     assert len(cat) == 4
     assert json.loads(dest.read_text()) == catalog_data
 
@@ -65,8 +66,40 @@ def test_download_keeps_old_file_on_bad_payload(tmp_path):
     dest = tmp_path / "catalog.json"
     dest.write_text('{"plugins": []}')
     with pytest.raises(CatalogError):
-        download(dest, url="x", opener=lambda url: io.BytesIO(b'{"oops": 1}'))
+        download(dest, url="x", opener=lambda url, **kw: io.BytesIO(b'{"oops": 1}'))
     assert dest.read_text() == '{"plugins": []}'
+
+
+def test_download_network_failure_is_a_catalog_error(tmp_path):
+    def offline(url, **kw):
+        raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+    with pytest.raises(CatalogError, match="cannot download the catalog"):
+        download(tmp_path / "catalog.json", url="x", opener=offline)
+    assert not (tmp_path / "catalog.json").exists()
+
+
+def test_download_passes_a_timeout(tmp_path, catalog_data):
+    seen = {}
+
+    def opener(url, **kw):
+        seen.update(kw)
+        return io.BytesIO(json.dumps(catalog_data).encode())
+
+    download(tmp_path / "catalog.json", url="x", opener=opener)
+    assert seen.get("timeout")
+
+
+def test_download_non_json_is_a_catalog_error(tmp_path):
+    with pytest.raises(CatalogError, match="not valid JSON"):
+        download(tmp_path / "catalog.json", url="x", opener=lambda url, **kw: io.BytesIO(b"<html>"))
+
+
+def test_load_corrupt_file_is_a_catalog_error(tmp_path):
+    path = tmp_path / "catalog.json"
+    path.write_text("{trunc")
+    with pytest.raises(CatalogError, match="oalc catalog update"):
+        Catalog.load(path)
 
 
 def test_load_skips_entries_with_unsafe_ids(catalog_data):
