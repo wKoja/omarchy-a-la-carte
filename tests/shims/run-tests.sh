@@ -96,4 +96,18 @@ code=$?
 fallback_ok() { [[ $code == 1 && $(grep -c '^== notify-send' "$LOG") == 1 && $(grep -c '^== logger' "$LOG") == 2 ]]; }
 ok "fallback notifies once" fallback_ok
 
+for probe in omarchy-hw-laptop omarchy-dns omarchy-theme-switcher; do ln -s _fallback "$tmp/$probe"; done
+"$tmp/omarchy-hw-laptop" 2>/dev/null
+code=$?
+"$tmp/omarchy-dns" 2>/dev/null
+"$tmp/omarchy-theme-switcher" --print-rows 2>/dev/null
+probe_ok() { [[ $code == 1 && $(grep -c '^== logger' "$LOG") == 3 ]] && ! grep -q '^== notify-send' "$LOG"; }
+ok "startup probes log without notifying" probe_ok
+
+# The quiet calls above must not use up the once-per-session notification.
+"$tmp/omarchy-dns" Cloudflare 2>/dev/null
+"$tmp/omarchy-theme-switcher" 2>/dev/null
+action_ok() { [[ $(grep -c '^== notify-send' "$LOG") == 2 ]]; }
+ok "a probed command called as an action still notifies" action_ok
+
 exit $((failures > 0))

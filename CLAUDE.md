@@ -15,9 +15,12 @@ shell (pinned commit + our patches).
   `systemctl kill` sends SIGTERM, which `Restart=on-failure` treats as clean → host
   didn't come back); and a stable `oalc` CSS class + small default padding on oalc's
   Waybar modules (they were cramped against the user's own pill widgets by default).
-- The prototype was removed during the test (it's gone). Polish items for later:
-  ~18 unshimmed `omarchy-*` startup notifications (the vendored shell probes them at
-  boot); the pixel route's inherent delivery jitter vs a native render (event-driven
+- The prototype was removed during the test (it's gone). The boot burst of ~22 "Not
+  available outside Omarchy" notifications is fixed (2026-11-18): the vendored shell
+  probes those commands at startup (menu `when:`/`checked:` guards, a few services), and
+  `_fallback`'s `probe()` now logs them without notifying. A pin bump can add new probes;
+  if notifications come back at boot, add the new names there. Polish item for later:
+  the pixel route's inherent delivery jitter vs a native render (event-driven
   frame push is the design's post-v0.1 fix — but note omacat looks janky on native
   Omarchy too, so it isn't an oalc regression).
 - CLI output now carries TTY-gated emoji on its glanceable signals (grade, command

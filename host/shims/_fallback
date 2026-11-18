@@ -4,10 +4,28 @@
 name=${0##*/}
 logger -t oalc "unsupported Omarchy command: $name $*" 2>/dev/null || true
 stamp=${OALC_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$UID}/oalc}/unsupported/$name
+
+# Questions the host shell itself asks at startup: the Omarchy menu's
+# when:/checked: guards, plus a few services. Exit 1 is a fine answer to a
+# question, so these only go to the journal; a notification is for a call that
+# should have done something. A reader given arguments is a setter
+# (`omarchy-dns Cloudflare`, `omarchy-default-agent claude`) and still notifies.
+probe() {
+  case $name in
+    omarchy-hw-* | omarchy-hibernation-available | omarchy-toggle-enabled | \
+      omarchy-network-status | omarchy-theme-bg-boot-intro) return 0 ;;
+    omarchy-channel-current | omarchy-default-* | omarchy-dns | omarchy-theme-extras) (($# == 0)) ;;
+    omarchy-sudo-docker) [[ $* == --configured ]] ;;
+    omarchy-theme-set-herdr-machines) [[ $* == --available ]] ;;
+    omarchy-theme-switcher) [[ $* == --print-rows ]] ;;
+    *) return 1 ;;
+  esac
+}
+
 # Notify once per session. `mkdir` is the atomic guard: only the first caller
-# of a given command creates the marker, so simultaneous probes can't both
+# of a given command creates the marker, so simultaneous calls can't both
 # notify (a check-then-write on a file would race).
-if mkdir -p "${stamp%/*}" 2>/dev/null && mkdir "$stamp" 2>/dev/null; then
+if ! probe "$@" && mkdir -p "${stamp%/*}" 2>/dev/null && mkdir "$stamp" 2>/dev/null; then
   notify-send -a oalc "Not available outside Omarchy" "A plugin called $name, which oalc doesn't provide." 2>/dev/null || true
 fi
 echo "oalc: $name is not available outside Omarchy" >&2
