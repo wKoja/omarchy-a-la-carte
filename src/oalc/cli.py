@@ -8,6 +8,7 @@ from oalc import bridge
 from oalc import catalog as catalog_mod
 from oalc.bridge import BridgeError, OutputClosed
 from oalc.catalog import Catalog, CatalogError, Entry
+from oalc.desktop import DesktopError
 from oalc.fetch import FetchError
 from oalc.host import Host, HostError
 from oalc.installer import InstallError, Installer, InstallOptions, report_lines
@@ -20,7 +21,7 @@ from oalc.style import Style
 from oalc.waybar import Placement, Waybar, WaybarError
 
 ERRORS = (
-    BridgeError, CatalogError, FetchError, HostError, InstallError, LayoutError, ManifestError,
+    BridgeError, CatalogError, DesktopError, FetchError, HostError, InstallError, LayoutError, ManifestError,
     PipelineError, SettingsError, WaybarError,
 )
 

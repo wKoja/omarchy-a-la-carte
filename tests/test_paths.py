@@ -72,3 +72,10 @@ def test_shims_fall_back_to_source_tree(tmp_path):
 def test_installed_shims_win(tmp_path):
     (tmp_path / "lib/oalc/shims").mkdir(parents=True)
     assert Install(tmp_path).shims == tmp_path / "lib/oalc/shims"
+
+
+def test_desktop_paths():
+    p = Paths.from_env({"HOME": "/h"})
+    assert p.desktop_file == Path("/h/.local/state/oalc/desktop")
+    assert p.plasma_geometry_file == Path("/h/.local/state/oalc/plasma-panel.json")
+    assert p.plasma_appletsrc == Path("/h/.config/plasma-org.kde.plasma.desktop-appletsrc")

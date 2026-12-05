@@ -80,6 +80,19 @@ class Paths:
     def frame(self, plugin_id: str) -> Path:
         return self.runtime / f"{plugin_id}.png"
 
+    @property
+    def desktop_file(self) -> Path:
+        return self.state / "desktop"
+
+    @property
+    def plasma_geometry_file(self) -> Path:
+        return self.state / "plasma-panel.json"
+
+    @property
+    def plasma_appletsrc(self) -> Path:
+        # Plasma's panel layout; config is <XDG_CONFIG_HOME>/oalc.
+        return self.config.parent / "plasma-org.kde.plasma.desktop-appletsrc"
+
 
 @dataclass(frozen=True)
 class Install:
