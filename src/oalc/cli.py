@@ -17,13 +17,14 @@ from oalc.layout import LayoutError
 from oalc.manifest import ManifestError
 from oalc.paths import Install, Paths
 from oalc.pipeline import PipelineError, choose_commit, inspect, prepare
+from oalc.plasmashell import PlasmaError
 from oalc.settings import Settings, SettingsError
 from oalc.style import Style
 from oalc.waybar import Placement, Waybar, WaybarError
 
 ERRORS = (
     BridgeError, CatalogError, DesktopError, FetchError, HostError, InstallError, LayoutError, ManifestError,
-    PipelineError, SettingsError, WaybarError,
+    PipelineError, PlasmaError, SettingsError, WaybarError,
 )
 
 PICKER_LIMIT = 25
