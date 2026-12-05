@@ -218,6 +218,31 @@ On the test laptop the read-only part already works: `panels()` and `p.widgets()
 each widget's `id`, `type` and `index`, and the containment's `[General]` group holds an
 `AppletOrder` key (`3;4;25;5;6;7;18;19;29`).
 
+**Verified scripting calls (Spike S2, 2026-12-05, Plasma 6.8.3).** All run through
+`busctl --user --json=short call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell
+evaluateScript s '<js>'`. The reply is `{"type":"s","data":["<everything print()ed>"]}`.
+Everything below takes effect live, with no plasmashell restart:
+
+- (a) add: `var p = panelById(2); var w = p.addWidget("org.kde.plasma.icon"); print(w.id)`
+  returns the new id (32). Its `index` is `-1` until the layout places it at the end.
+- (b) config: `w.currentConfigGroup = ["General"]; w.writeConfig("pluginId", "x");
+  w.readConfig("pluginId")`. `readConfig` returns **strings** (`writeConfig("scale", 2)`
+  reads back as `"2"`).
+- (c) order: `w.index = tray.index` (the tray's index read first) puts the widget
+  immediately before the tray **live**. The tray shifts right by one, and Plasma saves
+  `AppletOrder` within seconds (`3;4;25;5;6;33;7;18;19;29`). `w.index` is writable; no
+  `AppletOrder` editing or restart is needed.
+- (d) find: loop `panels()` → `p.widgets()`, set `w.currentConfigGroup = ["General"]`,
+  compare `w.readConfig("pluginId")`.
+- (e) remove: `w.remove()`. The widget stays in `p.widgets()` until the script returns,
+  then disappears from the panel and from `appletsrc` (no undo notification shows).
+- (f) errors: a JS exception makes `busctl` exit 1 with
+  `Call failed: Error: ReferenceError: nonexistent is not defined at line 1` on its output,
+  followed by a backtrace.
+
+So the restart fallback below is never needed for placement or removal on Plasma 6.8.
+It stays as the documented fallback only if a later Plasma breaks live reordering.
+
 **If Plasma can't reorder or remove a widget while running** (decided by the user):
 oalc writes the order (`AppletOrder`) or removal, then restarts the desktop shell
 (`systemctl --user restart plasma-plasmashell`). The panel and desktop blank for a
@@ -358,6 +383,8 @@ depend on it.
 - **S2. Plasma scripting.** Add an applet, write its config, put it immediately before
   the tray, find applets by config, remove them. Confirm each step works at runtime
   without restarting plasmashell.
+  **Result (2026-12-05): every step works live; see "Verified scripting calls" in
+  section 3.** Her panel was restored to its original `AppletOrder` afterwards.
 - **S3. Floating panel.** Measure the gap and confirm Omarchy panels open flush above a
   floating bottom panel, and above a non-floating one.
   **Result (2026-12-05):** with `size-horizontal = 44` and the panel docked (a
