@@ -91,8 +91,10 @@ PlasmoidItem {
                 height: implicitHeight
                 pluginId: root.pixel ? root.pluginId : ""
                 // The host renders the widget at the hidden bar's height; keep
-                // the middle that fits the panel, never scaled.
-                cropHeight: Math.max(1, Math.round(area.height))
+                // the middle, never scaled. The applet sits inside the panel's
+                // padding, so the frame may use some of it (as Waybar's crop
+                // of bar height - 4 does): 28 px applet -> 36 px in a 44 px panel.
+                cropHeight: Math.max(1, Math.round(area.height + 2 * Kirigami.Units.smallSpacing))
                 cropWidth: root.scale > 1 ? cropHeight : 0
                 opacity: stale ? 0.4 : 1
             }
