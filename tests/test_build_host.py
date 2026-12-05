@@ -63,3 +63,17 @@ def test_build_host_refuses_existing_out_without_upstream(tmp_path):
     assert proc.returncode != 0
     assert (out / "not-a-build-output").read_text() == "keep me"
     assert not (out / "UPSTREAM").exists()
+
+
+def test_build_host_applies_plasma_patch(tmp_path):
+    proc, out = build(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    gate = 'Quickshell.env("OALC_DESKTOP") === "plasma"'
+    assert 'property string oalcLastScreen: ""' in (out / "shell/Commons/Style.qml").read_text()
+    overlay = (out / "shell/Ui/OverlayWindow.qml").read_text()
+    assert gate in overlay and "Commons.Style.oalcLastScreen" in overlay
+    popup = (out / "shell/Ui/PopupCard.qml").read_text()
+    assert gate in popup and "oalc-popup-dismiss" in popup
+    bar = (out / "shell/plugins/bar/Bar.qml").read_text()
+    assert "Commons.Style.oalcLastScreen" in bar
+    assert "Commons.Style.oalcLastScreen = " in (out / "shell/plugins/bar/OalcBridge.qml").read_text()

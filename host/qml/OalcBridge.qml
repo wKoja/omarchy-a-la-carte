@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons as Commons
 
 // oalc bridge: serves the ghost bar's widgets to Waybar.
 //
@@ -125,6 +126,8 @@ Item {
   function click(id, buttonName, x, monitor) {
     var item = widget(id, monitor)
     if (!item) return { ok: false, error: "unknown" }
+    // Off Hyprland, overlays and keyboard-summoned panels open on this screen.
+    if (monitor) Commons.Style.oalcLastScreen = monitor
     if (typeof x === "number" && isFinite(x)) anchorAt(item, x)
     var code = buttonName === "right" ? Qt.RightButton : buttonName === "middle" ? Qt.MiddleButton : Qt.LeftButton
     var btn = findButton(item)

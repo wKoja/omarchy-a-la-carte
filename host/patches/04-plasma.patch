@@ -1,0 +1,153 @@
+diff --git a/shell/Commons/Style.qml b/shell/Commons/Style.qml
+index ba72808..46fbbeb 100644
+--- a/shell/Commons/Style.qml
++++ b/shell/Commons/Style.qml
+@@ -30,6 +30,11 @@ import Quickshell.Io
+ QtObject {
+   id: root
+ 
++  // oalc: the output of the oalc widget clicked last (set by OalcBridge). Off
++  // Hyprland there is no focused-monitor API, so overlays and keyboard-summoned
++  // panels open on this screen instead.
++  property string oalcLastScreen: ""
++
+   property int cornerRadius: 0
+   property int gapsOut: 5
+ 
+diff --git a/shell/Ui/OverlayWindow.qml b/shell/Ui/OverlayWindow.qml
+index bbca91e..5d546d9 100644
+--- a/shell/Ui/OverlayWindow.qml
++++ b/shell/Ui/OverlayWindow.qml
+@@ -2,6 +2,7 @@ import QtQuick
+ import Quickshell
+ import Quickshell.Hyprland
+ import Quickshell.Wayland
++import qs.Commons as Commons
+ 
+ // Map a fresh fullscreen surface on each open. Keep its first frames
+ // transparent until Qt receives the output's scale, so it opens sharp without
+@@ -15,6 +16,9 @@ PanelWindow {
+   property int shownKeyboardFocus: WlrKeyboardFocus.Exclusive
+ 
+   property var targetScreen: null
++  // oalc: on KDE Plasma there is no Hyprland monitor list; judge readiness and
++  // the target screen from Qt alone.
++  readonly property bool oalcPlasma: Quickshell.env("OALC_DESKTOP") === "plasma"
+   readonly property var targetMonitor: {
+     var monitors = Hyprland.monitors.values
+     for (var i = 0; i < monitors.length; i++) {
+@@ -28,7 +32,7 @@ PanelWindow {
+   // compare in those units to tolerate floating point rounding.
+   readonly property bool contentReady: shown && backingWindowVisible && !!targetScreen
+     && width === targetScreen.width && height === targetScreen.height
+-    && !!targetMonitor && Math.round(devicePixelRatio * 120) === Math.round(targetMonitor.scale * 120)
++    && (oalcPlasma || (!!targetMonitor && Math.round(devicePixelRatio * 120) === Math.round(targetMonitor.scale * 120)))
+   property bool contentRevealed: false
+ 
+   onContentReadyChanged: {
+@@ -41,8 +45,8 @@ PanelWindow {
+   }
+ 
+   function focusedScreen() {
+-    var monitor = Hyprland.focusedMonitor
+-    var name = monitor ? String(monitor.name || "") : ""
++    var monitor = oalcPlasma ? null : Hyprland.focusedMonitor
++    var name = oalcPlasma ? Commons.Style.oalcLastScreen : monitor ? String(monitor.name || "") : ""
+     for (var i = 0; i < Quickshell.screens.length; i++) {
+       if (Quickshell.screens[i].name === name) return Quickshell.screens[i]
+     }
+@@ -53,9 +57,9 @@ PanelWindow {
+   // scale can lag behind Qt. Refresh on opening and on scale changes while open.
+   onShownChanged: {
+     targetScreen = shown ? focusedScreen() : null
+-    if (shown) Hyprland.refreshMonitors()
++    if (shown && !oalcPlasma) Hyprland.refreshMonitors()
+   }
+-  onDevicePixelRatioChanged: if (shown) Hyprland.refreshMonitors()
++  onDevicePixelRatioChanged: if (shown && !oalcPlasma) Hyprland.refreshMonitors()
+ 
+   Connections {
+     target: Quickshell
+@@ -71,7 +75,7 @@ PanelWindow {
+     }
+   }
+ 
+-  visible: shown && !!targetScreen && !!targetMonitor
++  visible: shown && !!targetScreen && (oalcPlasma || !!targetMonitor)
+   screen: targetScreen
+   anchors { top: true; left: true; bottom: true; right: true }
+   color: "transparent"
+diff --git a/shell/Ui/PopupCard.qml b/shell/Ui/PopupCard.qml
+index 6551237..a3553fb 100644
+--- a/shell/Ui/PopupCard.qml
++++ b/shell/Ui/PopupCard.qml
+@@ -1,6 +1,7 @@
+ import QtQuick
+ import Quickshell
+ import Quickshell.Hyprland
++import Quickshell.Wayland
+ import qs.Commons
+ import qs.Commons as Commons
+ 
+@@ -21,6 +22,9 @@ PopupWindow {
+   // "click" — uses HyprlandFocusGrab so clicking outside dismisses the popup.
+   // "hover" — passive overlay; the owning widget controls open via hover.
+   property string triggerMode: "click"
++  // oalc: KDE Plasma has no Hyprland focus grab; dismiss through transparent
++  // click-catchers instead (the pattern KeyboardPanel uses).
++  readonly property bool oalcPlasma: Quickshell.env("OALC_DESKTOP") === "plasma"
+ 
+   readonly property var coordinatorKey: owner || root
+   readonly property var anchorWindow: anchorItem ? anchorItem.QsWindow.window : null
+@@ -81,11 +85,37 @@ PopupWindow {
+   // grab and we close the popup. Skipped for hover-mode popups so the cursor
+   // can move freely between the trigger and the popup.
+   HyprlandFocusGrab {
+-    active: root.open && root.triggerMode === "click"
++    active: !root.oalcPlasma && root.open && root.triggerMode === "click"
+     windows: root.anchorWindow ? [root, root.anchorWindow] : [root]
+     onCleared: root.close()
+   }
+ 
++  // oalc: on Plasma, one full-screen transparent catcher per output while the
++  // popup is open; any click outside the popup lands on one and closes it.
++  Variants {
++    model: root.oalcPlasma && root.open && root.triggerMode === "click" ? Quickshell.screens : []
++
++    delegate: Component {
++      PanelWindow {
++        required property var modelData
++
++        screen: modelData
++        color: "transparent"
++        exclusionMode: ExclusionMode.Ignore
++        WlrLayershell.namespace: "oalc-popup-dismiss"
++        WlrLayershell.layer: WlrLayer.Top
++        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
++        anchors { top: true; bottom: true; left: true; right: true }
++
++        MouseArea {
++          anchors.fill: parent
++          acceptedButtons: Qt.AllButtons
++          onPressed: root.close()
++        }
++      }
++    }
++  }
++
+   anchor {
+     id: popupAnchor
+     window: anchorItem ? anchorItem.QsWindow.window : null
+diff --git a/shell/plugins/bar/Bar.qml b/shell/plugins/bar/Bar.qml
+index 120a91f..79eed3d 100644
+--- a/shell/plugins/bar/Bar.qml
++++ b/shell/plugins/bar/Bar.qml
+@@ -733,6 +733,8 @@ Item {
+   // belongs. Empty until Hyprland reports one, which leaves panel routing on
+   // its per-monitor fallback rather than guessing at an output.
+   function focusedScreenName() {
++    // oalc: no Hyprland on Plasma; use the screen of the oalc widget clicked last.
++    if (Quickshell.env("OALC_DESKTOP") === "plasma") return Commons.Style.oalcLastScreen
+     var monitor = Hyprland.focusedMonitor
+     return monitor ? String(monitor.name || "") : ""
+   }
