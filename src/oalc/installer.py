@@ -10,7 +10,7 @@ from typing import TextIO
 from oalc import layout
 from oalc.analyze import Report
 from oalc.catalog import Catalog, Entry
-from oalc.desktop import Desktop
+from oalc.desktop import LABELS, Desktop
 from oalc.host import Host
 from oalc.manifest import is_plugin_id
 from oalc.paths import Install, Paths
@@ -117,6 +117,8 @@ class Installer:
     # --- install -------------------------------------------------------------
 
     def install_plugin(self, entry: Entry, opts: InstallOptions) -> None:
+        self.desktop.check_options(opts)
+        self.desktop.preflight()
         choice = choose_commit(entry, opts.newer, opts.commit)
         if choice.source == "listing" and entry.newer_commit:
             self.say(self.style.warn(
@@ -195,6 +197,8 @@ class Installer:
         installed = load_installed(self.paths.installed_file)
         record = installed.get(manifest.id) or {"module": None, "placement": None}
         record.update(commit=insp.commit, commitSource=insp.choice.source)
+        if self.desktop.name != "hyprland":  # Hyprland records stay as they always were
+            record["desktop"] = self.desktop.name
         if is_bar:
             self.desktop.place(manifest.id, route, scale, section, opts, record)
         installed[manifest.id] = record
@@ -213,6 +217,8 @@ class Installer:
         dest = self.paths.plugins_dir / plugin_id
         if record is None and not dest.exists():
             raise InstallError(f"{plugin_id} is not installed")
+        if (recorded := self._other_desktop(record)) is not None:
+            raise InstallError(f"{plugin_id} was installed under {LABELS[recorded]}; run oalc remove there")
         self.desktop.unplace(plugin_id, record or {})
         config = layout.load(self.paths.shell_json, self.install.defaults_file)
         if layout.remove(config, plugin_id):
@@ -242,7 +248,15 @@ class Installer:
             rows.append({**data, "module": (records.get(plugin_dir.name) or {}).get("module")})
         return rows
 
+    def _other_desktop(self, record: dict | None) -> str | None:
+        """The desktop a plugin was installed under, when it isn't this one."""
+        if record is None:
+            return None  # an orphan with no record belongs to no desktop
+        recorded = record.get("desktop", "hyprland")
+        return recorded if recorded != self.desktop.name else None
+
     def update(self, catalog: Catalog, ids: list[str], yes: bool = False) -> None:
+        records = load_installed(self.paths.installed_file)
         rows = {row["id"]: row for row in self.installed()}
         for plugin_id in ids or sorted(rows):
             row = rows.get(plugin_id)
@@ -251,6 +265,9 @@ class Installer:
             entry = catalog.get(plugin_id)
             if entry is None:
                 self.say(f"{plugin_id}: no longer in the catalog; skipped")
+                continue
+            if (recorded := self._other_desktop(records.get(plugin_id))) is not None:
+                self.say(f"{plugin_id}: installed under {LABELS[recorded]}; skipped")
                 continue
             source = row.get("commitSource", "listing")
             if source == "manual":

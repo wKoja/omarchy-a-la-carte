@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from oalc.catalog import Catalog, Entry
+from oalc.desktop import Geometry
 from oalc.hyprland import HyprlandDesktop
 from oalc.installer import InstallError, Installer, InstallOptions
 from oalc.paths import Install, Paths
@@ -341,3 +342,102 @@ def test_remove_uses_emoji_on_a_tty(world, monkeypatch):
     world.installer.out = TtyStringIO()
     world.installer.remove_plugin("acme.weather")
     assert "🗑️  removed acme.weather" in world.installer.out.getvalue()
+
+
+class FakeDesktop:
+    """A non-Hyprland desktop: records what the installer asks of it."""
+
+    name = "plasma"
+    default_terminal = "konsole"
+
+    def __init__(self):
+        self.calls = []
+        self.refuse = None
+
+    def check_options(self, opts):
+        self.calls.append("check_options")
+        if self.refuse:
+            raise self.refuse
+
+    def preflight(self):
+        self.calls.append("preflight")
+
+    def geometry(self, live):
+        return Geometry("bottom", 52)
+
+    def place(self, plugin_id, route, scale, section, opts, record):
+        self.calls.append(("place", plugin_id, route))
+        record["module"] = "plasma/2/31"
+
+    def unplace(self, plugin_id, record):
+        self.calls.append(("unplace", plugin_id))
+
+
+@pytest.fixture
+def world_plasma(world):
+    world.desktop = FakeDesktop()
+    world.installer.desktop = world.desktop
+    return world
+
+
+def test_plasma_install_records_desktop_and_bottom_bar(world_plasma):
+    repo, sha = make_plugin(world_plasma.tmp, "acme.weather")
+    world_plasma.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    p = world_plasma.paths
+    assert read(p.installed_file)["acme.weather"]["desktop"] == "plasma"
+    assert read(p.installed_file)["acme.weather"]["module"] == "plasma/2/31"
+    assert read(p.shell_json)["bar"]["position"] == "bottom"
+    assert "size-horizontal = 52" in p.shell_toml.read_text()
+    assert world_plasma.desktop.calls == ["check_options", "preflight", ("place", "acme.weather", "text")]
+
+
+def test_hyprland_record_has_no_desktop_key(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    assert "desktop" not in read(world.paths.installed_file)["acme.weather"]
+    assert read(world.paths.shell_json)["bar"]["position"] == "top"
+
+
+def test_remove_refuses_other_desktop(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    plasma = FakeDesktop()
+    world.installer.desktop = plasma
+    with pytest.raises(InstallError, match="acme.weather was installed under Hyprland; run oalc remove there"):
+        world.installer.remove_plugin("acme.weather")
+    assert plasma.calls == []
+    assert (world.paths.plugins_dir / "acme.weather").is_dir()
+
+
+def test_plasma_remove_unplaces(world_plasma):
+    repo, sha = make_plugin(world_plasma.tmp, "acme.weather")
+    world_plasma.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    world_plasma.installer.remove_plugin("acme.weather")
+    assert world_plasma.desktop.calls[-1] == ("unplace", "acme.weather")
+    assert "acme.weather" not in read(world_plasma.paths.installed_file)
+
+
+def test_update_skips_other_desktop(world):
+    repo, first = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, first), InstallOptions(yes=True))
+    (repo / "BarWidget.qml").write_text(TEXT_QML.replace('"W"', '"X"'))
+    second = commit_all(repo, "v2")
+    world.installer.desktop = FakeDesktop()
+    world.installer.update(Catalog([entry(repo, second)]), [], yes=True)
+    assert "acme.weather: installed under Hyprland; skipped" in world.out.getvalue()
+    assert read(world.paths.plugins_dir / "acme.weather" / ".oalc.json")["commit"] == first
+
+
+def test_check_options_runs_first(world_plasma):
+    repo, sha = make_plugin(world_plasma.tmp, "acme.weather")
+    world_plasma.desktop.refuse = InstallError("nope")
+    with pytest.raises(InstallError, match="nope"):
+        world_plasma.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True, bar="DP-2"))
+    assert not world_plasma.paths.plugins_dir.exists()
+    assert not world_plasma.paths.sources_dir.exists()
+
+
+def test_orphan_without_record_removes_on_any_desktop(world_plasma):
+    (world_plasma.paths.plugins_dir / "acme.orphan").mkdir(parents=True)
+    world_plasma.installer.remove_plugin("acme.orphan")
+    assert not (world_plasma.paths.plugins_dir / "acme.orphan").exists()
