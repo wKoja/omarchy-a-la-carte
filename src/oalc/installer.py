@@ -132,7 +132,7 @@ class Installer:
                 choice = CommitChoice(entry.newer_commit, "upstream")
         if choice.source == "manual":
             self.say(self.style.caution(f"{choice.sha} was not checked by the marketplace"))
-        insp, staged, _ = prepare(entry, self.paths, choice, self.install.shims, self.schemes)
+        insp, staged, _ = prepare(entry, self.paths, choice, self.install.shims, self.schemes, self.desktop.name)
         try:
             self._check_grade(insp, opts.force)
             self._summary(insp)
@@ -281,7 +281,8 @@ class Installer:
                 self.say(f"{plugin_id}: up to date")
                 continue
             try:
-                insp, staged, _ = prepare(entry, self.paths, CommitChoice(target, source), self.install.shims, self.schemes)
+                insp, staged, _ = prepare(entry, self.paths, CommitChoice(target, source), self.install.shims, self.schemes,
+                                          self.desktop.name)
                 self._check_grade(insp, force=False)
             except InstallError as exc:
                 shutil.rmtree(self.paths.staged_dir / plugin_id, ignore_errors=True)

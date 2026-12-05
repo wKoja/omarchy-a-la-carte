@@ -188,7 +188,8 @@ def cmd_info(args, app: App) -> int:
 
 def cmd_inspect(args, app: App) -> int:
     entry = resolve_arg(app, args)
-    insp = inspect(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims)
+    insp = inspect(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims,
+                   desktop=app.desktop.name)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} ({insp.choice.source})  ({insp.source})")
     print("\n".join(report_lines(insp.report, app.style)))
     return 0
@@ -196,7 +197,8 @@ def cmd_inspect(args, app: App) -> int:
 
 def cmd_prepare(args, app: App) -> int:
     entry = resolve_arg(app, args)
-    insp, staged, result = prepare(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims)
+    insp, staged, result = prepare(entry, app.paths, choose_commit(entry, args.newer, args.commit), app.install.shims,
+                                   desktop=app.desktop.name)
     print(f"{insp.manifest.name} {insp.manifest.version} @ {insp.commit[:12]} staged at {staged}")
     print("\n".join(report_lines(insp.report, app.style)))
     for rel, n in sorted(result.rewrites.items()):

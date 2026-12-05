@@ -450,3 +450,11 @@ def test_report_lines_on_plasma():
     lines = report_lines(Report("p", ("bar-widget",), uses_hyprland=True, desktop="plasma", route="text"), Style(False))
     assert lines[0] == f"compatibility: yellow: {PLASMA_HYPRLAND_TEXT}"
     assert "  panel:    text route" in lines and not any(l.startswith("  waybar:") for l in lines)
+
+
+def test_plasma_install_grades_with_the_desktop(world_plasma):
+    qml = "import qs.Ui\nimport Quickshell.Hyprland\nBarWidget { BarIconButton { text: \"W\" } }\n"
+    repo, sha = make_plugin(world_plasma.tmp, "acme.weather", qml=qml)
+    world_plasma.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    assert read(world_plasma.paths.plugins_dir / "acme.weather" / ".oalc.json")["grade"] == "yellow"
+    assert "uses Hyprland APIs; parts may not work on Plasma" in world_plasma.out.getvalue()

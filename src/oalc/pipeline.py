@@ -50,6 +50,7 @@ def inspect(
     choice: CommitChoice | None = None,
     shim_dir: Path | None = None,
     schemes: tuple[str, ...] = ("https",),
+    desktop: str = "hyprland",
 ) -> Inspection:
     """Fetch the chosen commit and analyze it. Never runs plugin code."""
     if not entry.install_available:
@@ -66,6 +67,7 @@ def inspect(
         manifest.kinds,
         bar_entry=manifest.entry_points.get("barWidget"),
         shimmed=shimmed_commands(shim_dir) if shim_dir else frozenset(),
+        desktop=desktop,
     )
     return Inspection(entry=entry, choice=choice, source=source, commit=commit, manifest=manifest, report=report)
 
@@ -91,9 +93,10 @@ def prepare(
     choice: CommitChoice | None = None,
     shim_dir: Path | None = None,
     schemes: tuple[str, ...] = ("https",),
+    desktop: str = "hyprland",
 ) -> tuple[Inspection, Path, StripResult]:
     """Inspect, then copy the plugin (minus .git) to the staging dir and strip it."""
-    insp = inspect(entry, paths, choice, shim_dir, schemes)
+    insp = inspect(entry, paths, choice, shim_dir, schemes, desktop)
     staged = paths.staged_dir / entry.id
     if staged.exists():
         shutil.rmtree(staged)

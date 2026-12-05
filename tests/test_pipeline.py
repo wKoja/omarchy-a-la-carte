@@ -124,3 +124,9 @@ def test_prepare_pins_the_chosen_commit(plugin_repo, paths, shim_dir):
     insp, staged, _ = prepare(entry(repo, second), paths, CommitChoice(first, "manual"), shim_dir, FILE)
     prov = json.loads((staged / PROVENANCE_FILE).read_text())
     assert (prov["commit"], prov["commitSource"], prov["route"]) == (first, "manual", "text")
+
+
+def test_inspect_grades_for_the_desktop(plugin_repo, paths, shim_dir):
+    repo, sha = plugin_repo
+    assert inspect(entry(repo, sha), paths, shim_dir=shim_dir, schemes=FILE).report.desktop == "hyprland"
+    assert inspect(entry(repo, sha), paths, shim_dir=shim_dir, schemes=FILE, desktop="plasma").report.desktop == "plasma"
