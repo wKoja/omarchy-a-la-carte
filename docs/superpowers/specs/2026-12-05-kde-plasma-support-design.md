@@ -147,7 +147,8 @@ Two installed parts, both shipped by the pacman package:
 
 - **Plasma widget package** `oalc.widget` in `/usr/share/plasma/plasmoids/oalc.widget/`
   (`metadata.json`, `contents/ui/main.qml`, `contents/config/main.xml`). It is a panel
-  applet with no configuration UI. Its config keys are written by oalc: `pluginId`,
+  applet with no configuration UI. Its content lives in `fullRepresentation`, shown inline
+  in the panel (`preferredRepresentation: fullRepresentation`; see Spike S4). Its config keys are written by oalc: `pluginId`,
   `route` (`text`|`pixel`) and `scale`. The widget derives the pixel crop from its own
   height at run time, the way `pixel_module` derives it from the bar height: height
   minus 4. `scale` > 1 also crops the width to the same value, keeping the centre of
@@ -394,6 +395,26 @@ depend on it.
   gives 8. So `FLOATING_GAP = 8`.
 - **S4. Module loading.** plasmashell imports `oalc.plasma` from `/usr/lib/qt6/qml`, and
   a panel widget can hold a `QLocalSocket` connection without warnings.
+  **Result (2026-12-05), with a throwaway `oalc.spike` module and applet:**
+  - A `qt_add_qml_module(... PLUGIN_TARGET <same>)` build gives one `lib<name>.so` plus
+    `qmldir` (and `.qmltypes`). Installed to `/usr/lib/qt6/qml/oalc/spike/`, it imports in
+    plasmashell and in a plain `qml` engine, and its `QLocalSocket` connects from inside
+    a panel applet.
+  - **The panel shows a `PlasmoidItem`'s `fullRepresentation` inline, not its
+    `compactRepresentation`.** With `preferredRepresentation: compactRepresentation`,
+    Plasma 6.8 never built the compact item (`compactRepresentationItem` stayed null) and
+    showed an empty 28×28 default instead. With `preferredRepresentation:
+    fullRepresentation` and the content in `fullRepresentation` (`Layout.minimum/
+    preferred/maximumWidth` = the content's implicit width), the label drew just left
+    of the tray. The oalc widget uses this pattern.
+  - A user-installed package (`kpackagetool6 -i`) can be added live with no plasmashell
+    restart. Replacing its QML or `.so` needs a restart (cached QML; mapped library).
+  - `mapToGlobal(width / 2, 0).x - Screen.virtualX` = 1544 matched the label's centre in
+    a screenshot, and `Screen.name` = `eDP-1`. Panel widgets sit at global y = 1044
+    (panel top 1036 + 8 px margin), 28 px tall in the 44 px panel.
+  - Replacing the `.so` by rename (as pacman does) shows the old copy as
+    `/usr/lib/qt6/qml/oalc/spike/liboalcspike.so (deleted)` in plasmashell's
+    `/proc/<pid>/maps`, so the staleness check in section 7 works.
 
 ## Testing
 
