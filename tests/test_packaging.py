@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -23,3 +24,42 @@ def test_unit_rebuilds_env_before_start():
     assert "ExecStartPre=-@BINDIR@/oalc host sync" in unit
     assert unit.index("ExecStartPre=") < unit.index("ExecStart=")
     assert "s|@BINDIR@|$(PREFIX)/bin|" in (ROOT / "Makefile").read_text()
+
+
+def _section(pkgbuild: str, name: str) -> str:
+    return re.search(rf"^{name}\(\) \{{(.*?)^\}}", pkgbuild, re.S | re.M).group(1)
+
+
+def _array(pkgbuild: str, name: str) -> str:
+    return re.search(rf"^{name}=\((.*)\)$", pkgbuild, re.M).group(1)
+
+
+def test_pkgbuild_builds_plasma_parts():
+    pkgbuild = (ROOT / "packaging/PKGBUILD").read_text()
+    assert "make plasma PLASMA_PREFIX=/usr" in _section(pkgbuild, "build")
+    assert 'make install-plasma DESTDIR="$pkgdir"' in _section(pkgbuild, "package")
+    depends = _array(pkgbuild, "depends").split()
+    assert "ttf-nerd-fonts-symbols" in depends and "inotify-tools" in depends
+    assert {"cmake", "qt6-declarative"} <= set(_array(pkgbuild, "makedepends").split())
+    assert "Plasma" in re.search(r'^pkgdesc="(.*)"$', pkgbuild, re.M).group(1)
+
+
+def test_applet_metadata():
+    meta = json.loads((ROOT / "plasma/package/metadata.json").read_text())
+    assert meta["KPlugin"]["Id"] == "oalc.widget"
+    assert meta["KPackageStructure"] == "Plasma/Applet"
+    assert meta["X-Plasma-API-Minimum-Version"] == "6.0"
+    main = (ROOT / "plasma/package/contents/ui/main.qml").read_text()
+    assert "import oalc.plasma" in main and "preferredRepresentation: fullRepresentation" in main
+    config = (ROOT / "plasma/package/contents/config/main.xml").read_text()
+    assert all(f'name="{key}"' in config for key in ("pluginId", "route", "scale"))
+
+
+def test_cmake_installs_the_applet_package():
+    cmake = (ROOT / "plasma/CMakeLists.txt").read_text()
+    assert "share/plasma/plasmoids/oalc.widget" in cmake
+
+
+def test_make_check_does_not_need_cmake():
+    recipe = re.search(r"^check:\n((?:\t.*\n)+)", (ROOT / "Makefile").read_text(), re.M).group(1)
+    assert "cmake" not in recipe and "plasma" not in recipe

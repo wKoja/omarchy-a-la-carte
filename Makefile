@@ -58,8 +58,14 @@ plasma:
 check-plasma: plasma
 	QT_QPA_PLATFORM=offscreen ctest --test-dir $(PLASMA_BUILD) --output-on-failure
 
+install-plasma: plasma
+	DESTDIR=$(DESTDIR) cmake --install $(PLASMA_BUILD)
+
+uninstall-plasma:
+	rm -rf $(DESTDIR)$(PLASMA_PREFIX)/lib/qt6/qml/oalc $(DESTDIR)$(PLASMA_PREFIX)/share/plasma/plasmoids/oalc.widget
+
 clean:
 	rm -rf build
 	$(MAKE) -C waybar-cffi clean
 
-.PHONY: all module check install uninstall clean plasma check-plasma
+.PHONY: all module check install uninstall clean plasma check-plasma install-plasma uninstall-plasma

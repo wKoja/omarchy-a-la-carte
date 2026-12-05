@@ -1,0 +1,19 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "oalc"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "An Omarchy plugin's bar widget, run by oalc",
+        "Icon": "application-x-addon",
+        "Id": "oalc.widget",
+        "License": "MIT",
+        "Name": "oalc widget",
+        "Version": "0.1",
+        "Website": "https://plugins.omarchy.org"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

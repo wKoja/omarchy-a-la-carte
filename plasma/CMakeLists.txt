@@ -32,17 +32,21 @@ target_link_libraries(oalcplasma PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::Netw
 
 set(OALC_QML_DIR lib/qt6/qml/oalc/plasma)
 install(TARGETS oalcplasma LIBRARY DESTINATION ${OALC_QML_DIR})
-install(FILES
-  ${CMAKE_BINARY_DIR}/qml/oalc/plasma/qmldir
-  ${CMAKE_BINARY_DIR}/qml/oalc/plasma/oalcplasma.qmltypes
-  DESTINATION ${OALC_QML_DIR})
+install(DIRECTORY ${CMAKE_BINARY_DIR}/qml/oalc/plasma/
+  DESTINATION ${OALC_QML_DIR}
+  FILES_MATCHING PATTERN "qmldir" PATTERN "*.qmltypes")
 
 enable_testing()
 foreach(name tst_logic tst_bridge tst_frame)
   # The tests compile the sources themselves: a plugin can't be linked against.
-  qt_add_executable(${name} tests/${name}.cpp ${OALC_SOURCES})
+  # Plain add_executable: qt_add_executable's finalizer scans for QML imports
+  # and trips over the applet's Plasma imports, which the tests don't use.
+  add_executable(${name} tests/${name}.cpp ${OALC_SOURCES})
   target_link_libraries(${name} PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::Network Qt6::Test)
   target_include_directories(${name} PRIVATE src)
   add_test(NAME ${name} COMMAND ${name})
   set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+
+# The Plasma applet package (metadata, QML, config schema).
+install(DIRECTORY package/ DESTINATION share/plasma/plasmoids/oalc.widget)
