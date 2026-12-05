@@ -1,5 +1,7 @@
 import json
+import os
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -106,3 +108,18 @@ def test_wait_for_plugin_times_out(paths):
 def test_active(paths):
     assert make_host(paths, FakeRun([(0, "active\n")])).active() is True
     assert make_host(paths, FakeRun([(3, "inactive\n")])).active() is False
+
+
+def test_env_carries_desktop(paths):
+    host = make_host(paths, FakeRun())
+    host.settings.terminal = ""
+    host.desktop = lambda: SimpleNamespace(name="plasma", default_terminal="konsole")
+    host.write_env()
+    env = paths.host_env.read_text()
+    assert 'OALC_DESKTOP="plasma"' in env
+    assert 'OALC_TERMINAL="konsole"' in env or "TERMINAL" in os.environ
+
+
+def test_env_without_desktop_is_unchanged(paths):
+    make_host(paths, FakeRun()).write_env()
+    assert "OALC_DESKTOP" not in paths.host_env.read_text()

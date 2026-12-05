@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 
+from oalc.desktop import Geometry
+
 SECTIONS = ("left", "center", "right")
 
 
@@ -78,3 +80,11 @@ def write_shell_toml(path: Path, bar_height: int) -> None:
         "# Managed by oalc: the ghost bar matches Waybar's height, so panels open flush under it.\n"
         f"[bar]\nsize-horizontal = {bar_height}\n"
     )
+
+
+def apply_geometry(shell_json: Path, defaults: Path, shell_toml: Path, geometry: Geometry) -> None:
+    """Put the host's hidden bar on `geometry`'s edge, at its thickness."""
+    config = load(shell_json, defaults)
+    set_position(config, geometry.position)
+    save(shell_json, config)
+    write_shell_toml(shell_toml, geometry.size)

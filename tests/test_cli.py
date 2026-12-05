@@ -1,4 +1,5 @@
 import io
+import json
 import sys
 from types import SimpleNamespace
 
@@ -7,7 +8,9 @@ import pytest
 from oalc import cli
 from oalc.bridge import BridgeError
 from oalc.cli import App, main
+from oalc.desktop import DesktopError, Geometry, remember, remembered
 from oalc.paths import Install, Paths
+from oalc.plasmashell import PlasmaError
 from oalc.waybar import Placement
 
 
@@ -235,3 +238,102 @@ def test_list_and_host_use_emoji_on_a_tty(tmp_path, catalog_file, monkeypatch):
     v = out.getvalue()
     assert "🟢 acme.weather" in v
     assert "host: ⚫ stopped" in v
+
+
+class FakeDesktopForHost:
+    name = "plasma"
+    default_terminal = "konsole"
+
+    def __init__(self, live=None, cached=None):
+        self.live, self.cached = live, cached
+
+    def geometry(self, live):
+        answer = self.live if live else self.cached
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+class RecordingHost:
+    def __init__(self, app):
+        self.app, self.calls = app, []
+
+    def write_env(self):
+        self.calls.append("write_env")
+
+    def start(self):
+        self.calls.append("start")
+
+    def restart(self):
+        self.calls.append("restart")
+
+
+def seed_shell_json(app):
+    app.paths.shell_json.parent.mkdir(parents=True, exist_ok=True)
+    app.paths.shell_json.write_text('{"version": 1, "bar": {"position": "top"}}')
+    app.install.defaults_file.parent.mkdir(parents=True, exist_ok=True)
+    app.install.defaults_file.write_text('{"version": 1}')
+
+
+def test_sync_writes_env_and_geometry(app):
+    app.desktop = FakeDesktopForHost(cached=Geometry("bottom", 52))
+    seed_shell_json(app)
+    assert main(["host", "sync"], app=app) == 0
+    assert json.loads(app.paths.shell_json.read_text())["bar"]["position"] == "bottom"
+    assert "size-horizontal = 52" in app.paths.shell_toml.read_text()
+    assert 'OALC_DESKTOP="plasma"' in app.paths.host_env.read_text()
+
+
+def test_sync_before_any_install_skips_geometry(app):
+    app.desktop = FakeDesktopForHost(cached=Geometry("bottom", 52))
+    assert main(["host", "sync"], app=app) == 0
+    assert not app.paths.shell_json.exists()
+    assert 'OALC_DESKTOP="plasma"' in app.paths.host_env.read_text()
+
+
+def test_sync_falls_back_to_remembered_desktop(tmp_path):
+    paths = Paths.from_env({"HOME": str(tmp_path)})
+    remember(paths, "plasma")
+    app = App(paths, Install(tmp_path / "prefix"), env={"HOME": str(tmp_path)})  # a systemd env without desktop vars
+    assert app.desktop.name == "plasma"
+
+
+def test_detection_remembers_the_desktop(tmp_path):
+    paths = Paths.from_env({"HOME": str(tmp_path)})
+    app = App(paths, Install(tmp_path / "prefix"), env={"XDG_CURRENT_DESKTOP": "KDE", "WAYLAND_DISPLAY": "wayland-1"})
+    assert app.desktop.name == "plasma"
+    assert remembered(paths) == "plasma"
+    hypr = App(paths, Install(tmp_path / "prefix"), env={"HYPRLAND_INSTANCE_SIGNATURE": "x"})
+    assert hypr.desktop.name == "hyprland"
+
+
+def test_detection_error_without_memory(tmp_path):
+    app = App(Paths.from_env({"HOME": str(tmp_path)}), Install(tmp_path / "prefix"), env={})
+    with pytest.raises(DesktopError):
+        app.desktop
+
+
+def test_start_refreshes_geometry_live(app):
+    app.desktop = FakeDesktopForHost(live=Geometry("bottom", 44), cached=Geometry("bottom", 52))
+    app.host = RecordingHost(app)
+    seed_shell_json(app)
+    assert main(["host", "start"], app=app) == 0
+    assert "size-horizontal = 44" in app.paths.shell_toml.read_text()
+    assert app.host.calls == ["write_env", "start"]
+
+
+def test_start_falls_back_to_cache_when_plasmashell_down(app):
+    app.out = io.StringIO()
+    app.desktop = FakeDesktopForHost(live=PlasmaError("x"), cached=Geometry("bottom", 52))
+    app.host = RecordingHost(app)
+    seed_shell_json(app)
+    assert main(["host", "restart"], app=app) == 0
+    assert "size-horizontal = 52" in app.paths.shell_toml.read_text()
+    assert "using the last known panel size" in app.out.getvalue()
+    assert app.host.calls == ["write_env", "restart"]
+
+
+def test_list_does_not_detect_the_desktop(app, fake, capsys):
+    app.env = {}  # no desktop: list and status must still work
+    app.out = sys.stdout
+    assert main(["list"], app=app) == 0

@@ -33,20 +33,24 @@ class Host:
     run: Callable[..., subprocess.CompletedProcess] = subprocess.run
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
+    # The session's desktop, looked up only when the env file is written, so
+    # `oalc list` and `oalc host status` work on any desktop.
+    desktop: Callable[[], object] | None = None
 
     def write_env(self) -> None:
+        desktop = self.desktop() if self.desktop else None
+        values = {
+            "OALC_CONFIG_DIR": str(self.paths.config),
+            "OALC_STATE_DIR": str(self.paths.state),
+            "OALC_RUNTIME_DIR": str(self.paths.runtime),
+            "OALC_FRAME_MS": str(self.settings.frame_ms),
+            "OALC_TERMINAL": self.settings.terminal_command(fallback=desktop.default_terminal)
+            if desktop else self.settings.terminal_command(),
+        }
+        if desktop:
+            values["OALC_DESKTOP"] = desktop.name
         self.paths.runtime.mkdir(parents=True, exist_ok=True)
-        self.paths.host_env.write_text(
-            env_file_text(
-                {
-                    "OALC_CONFIG_DIR": str(self.paths.config),
-                    "OALC_STATE_DIR": str(self.paths.state),
-                    "OALC_RUNTIME_DIR": str(self.paths.runtime),
-                    "OALC_FRAME_MS": str(self.settings.frame_ms),
-                    "OALC_TERMINAL": self.settings.terminal_command(),
-                }
-            )
-        )
+        self.paths.host_env.write_text(env_file_text(values))
 
     def _systemctl(self, *args: str, unit: bool = True, check: bool = True) -> subprocess.CompletedProcess:
         cmd = ["systemctl", "--user", *args] + ([SERVICE] if unit else [])

@@ -5,6 +5,10 @@ After=graphical-session.target
 
 [Service]
 EnvironmentFile=-%t/oalc/host.env
+# Rebuild host.env (and the hidden bar's geometry) for the session's desktop on
+# every start: after a reboot /run/user is empty, so nothing else has written it.
+# systemd reads EnvironmentFile= again for ExecStart, after this has run.
+ExecStartPre=-@BINDIR@/oalc host sync
 ExecStart=@LIBDIR@/oalc-host
 # Restart on any exit except an explicit `oalc host stop` / `systemctl stop`.
 # on-failure would miss a SIGTERM (`systemctl kill`), which systemd counts as a

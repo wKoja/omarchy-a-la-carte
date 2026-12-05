@@ -3,6 +3,7 @@ import json
 import pytest
 
 from oalc import layout
+from oalc.desktop import Geometry
 from oalc.layout import LayoutError
 
 DEFAULTS = {"version": 1, "bar": {"position": "top", "layout": {"left": [], "center": [], "right": []}},
@@ -85,3 +86,11 @@ def test_set_position_creates_bar():
     config = {}
     layout.set_position(config, "top")
     assert config == {"bar": {"position": "top"}}
+
+
+def test_apply_geometry(tmp_path, defaults):
+    layout.apply_geometry(tmp_path / "shell.json", defaults, tmp_path / "shell.toml", Geometry("bottom", 52))
+    saved = json.loads((tmp_path / "shell.json").read_text())
+    assert saved["bar"]["position"] == "bottom"
+    assert saved["disabledPlugins"] == ["omarchy.lock"]
+    assert "size-horizontal = 52" in (tmp_path / "shell.toml").read_text()

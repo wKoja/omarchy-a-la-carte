@@ -1,14 +1,16 @@
 import argparse
+import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TextIO
 
-from oalc import bridge
+from oalc import bridge, layout
 from oalc import catalog as catalog_mod
 from oalc.bridge import BridgeError, OutputClosed
 from oalc.catalog import Catalog, CatalogError, Entry
-from oalc.desktop import DesktopError
+from oalc.desktop import Desktop, DesktopError, detect, remember, remembered
 from oalc.fetch import FetchError
 from oalc.host import Host, HostError
 from oalc.hyprland import HyprlandDesktop
@@ -17,6 +19,7 @@ from oalc.layout import LayoutError
 from oalc.manifest import ManifestError
 from oalc.paths import Install, Paths
 from oalc.pipeline import PipelineError, choose_commit, inspect, prepare
+from oalc.plasma import PlasmaDesktop
 from oalc.plasmashell import PlasmaError
 from oalc.settings import Settings, SettingsError
 from oalc.style import Style
@@ -37,6 +40,7 @@ class App:
     paths: Paths
     install: Install
     out: TextIO = field(default_factory=lambda: sys.stdout)
+    env: Mapping[str, str] = field(default_factory=lambda: os.environ)
 
     @cached_property
     def settings(self) -> Settings:
@@ -44,7 +48,22 @@ class App:
 
     @cached_property
     def host(self) -> Host:
-        return Host(self.paths, self.install, self.settings)
+        return Host(self.paths, self.install, self.settings, desktop=lambda: self.desktop)
+
+    @cached_property
+    def desktop(self) -> Desktop:
+        """The session's desktop. A session that can't tell (e.g. the host unit
+        under systemd, or SSH) uses the one the last detection found."""
+        try:
+            name = detect(self.env)
+            remember(self.paths, name)
+        except DesktopError:
+            name = remembered(self.paths)
+            if name is None:
+                raise
+        if name == "plasma":
+            return PlasmaDesktop(self.paths, self.out)
+        return HyprlandDesktop(self.paths, self.install, self.settings, self.waybar, self.out)
 
     @cached_property
     def waybar(self) -> Waybar:
@@ -52,12 +71,26 @@ class App:
 
     @cached_property
     def installer(self) -> Installer:
-        desktop = HyprlandDesktop(self.paths, self.install, self.settings, self.waybar, self.out)
-        return Installer(self.paths, self.install, self.settings, self.host, desktop, self.out)
+        return Installer(self.paths, self.install, self.settings, self.host, self.desktop, self.out)
 
     @cached_property
     def style(self) -> Style:
         return Style.of(self.out)
+
+    def sync_host(self, live: bool) -> None:
+        """Write host.env and the hidden bar's geometry for this session's desktop.
+        live: ask the running bar first (falling back to the last known size)."""
+        if self.paths.shell_json.exists():
+            try:
+                geometry = self.desktop.geometry(live)
+            except (PlasmaError, InstallError) as exc:
+                if not live:
+                    raise
+                print(f"{exc}; using the last known panel size", file=self.out)
+                geometry = self.desktop.geometry(False)
+            if geometry is not None:
+                layout.apply_geometry(self.paths.shell_json, self.install.defaults_file, self.paths.shell_toml, geometry)
+        self.host.write_env()
 
 
 def print_entry(e: Entry, style: Style, out: TextIO) -> None:
@@ -215,11 +248,15 @@ def cmd_open(args, app: App) -> int:
 
 
 def cmd_host(args, app: App) -> int:
-    if args.action == "start":
+    if args.action == "sync":
+        app.sync_host(live=False)
+    elif args.action == "start":
+        app.sync_host(live=True)
         app.host.start()
     elif args.action == "stop":
         app.host.stop()
     elif args.action == "restart":
+        app.sync_host(live=True)
         app.host.restart()
     elif args.action == "enable":
         app.host.enable()
@@ -319,7 +356,7 @@ def build_parser() -> argparse.ArgumentParser:
     op.set_defaults(func=cmd_open)
 
     host = sub.add_parser("host", help="control oalc-host.service")
-    host.add_argument("action", choices=["start", "stop", "restart", "status", "enable", "disable"])
+    host.add_argument("action", choices=["start", "stop", "restart", "status", "enable", "disable", "sync"])
     host.set_defaults(func=cmd_host)
 
     br = sub.add_parser("bridge", help="talk to a widget in the host (used by Waybar)")

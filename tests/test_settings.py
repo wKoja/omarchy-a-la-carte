@@ -31,3 +31,10 @@ def test_terminal_command_falls_back():
     assert Settings(terminal="foot").terminal_command({"TERMINAL": "kitty"}) == "foot"
     assert Settings().terminal_command({"TERMINAL": "kitty"}) == "kitty"
     assert Settings().terminal_command({}) == "xdg-terminal-exec"
+
+
+def test_terminal_fallback():
+    assert Settings().terminal_command(env={}, fallback="konsole") == "konsole"
+    assert Settings().terminal_command(env={"TERMINAL": "foot"}, fallback="konsole") == "foot"
+    assert Settings(terminal="ghostty").terminal_command(env={}, fallback="konsole") == "ghostty"
+    assert Settings().terminal_command(env={}) == "xdg-terminal-exec"

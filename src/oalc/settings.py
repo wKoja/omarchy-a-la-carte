@@ -45,6 +45,6 @@ class Settings:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(lines))
 
-    def terminal_command(self, env: Mapping[str, str] | None = None) -> str:
+    def terminal_command(self, env: Mapping[str, str] | None = None, fallback: str = "xdg-terminal-exec") -> str:
         env = os.environ if env is None else env
-        return self.terminal or env.get("TERMINAL") or "xdg-terminal-exec"
+        return self.terminal or env.get("TERMINAL") or fallback

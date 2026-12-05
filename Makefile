@@ -39,7 +39,7 @@ install: all
 	install -m755 host/oalc-host $(DESTDIR)$(LIBDIR)/oalc-host
 	install -m755 waybar-cffi/oalc_waybar.so $(DESTDIR)$(LIBDIR)/oalc_waybar.so.new
 	mv -f $(DESTDIR)$(LIBDIR)/oalc_waybar.so.new $(DESTDIR)$(LIBDIR)/oalc_waybar.so
-	sed 's|@LIBDIR@|$(LIBDIR)|' host/oalc-host.service.in > $(DESTDIR)$(SYSTEMD_USER_DIR)/oalc-host.service
+	sed 's|@LIBDIR@|$(LIBDIR)|;s|@BINDIR@|$(PREFIX)/bin|' host/oalc-host.service.in > $(DESTDIR)$(SYSTEMD_USER_DIR)/oalc-host.service
 	install -m644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/oalc/LICENSE
 	install -m644 $(HOST_BUILD)/LICENSE $(DESTDIR)$(PREFIX)/share/licenses/oalc/LICENSE.omarchy
 

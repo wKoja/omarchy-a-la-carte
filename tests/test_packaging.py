@@ -16,3 +16,10 @@ def test_pkgbuild_builds_the_pinned_omarchy_commit():
     match = re.search(r"^_omarchy=(\S+)$", pkgbuild, re.M)
     assert match, "PKGBUILD has no _omarchy= line"
     assert match.group(1) == upstream_pin()
+
+
+def test_unit_rebuilds_env_before_start():
+    unit = (ROOT / "host/oalc-host.service.in").read_text()
+    assert "ExecStartPre=-@BINDIR@/oalc host sync" in unit
+    assert unit.index("ExecStartPre=") < unit.index("ExecStart=")
+    assert "s|@BINDIR@|$(PREFIX)/bin|" in (ROOT / "Makefile").read_text()
