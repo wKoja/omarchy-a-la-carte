@@ -233,8 +233,11 @@ so Omarchy panels open flush against Plasma's panel and don't cover it.
   thickness through the same scripting interface. Write `bar.position` into the host's
   `shell.json` (`top`|`bottom`) and the size into `shell.toml` (`size-horizontal`),
   which `layout.write_shell_toml` already does for Hyprland.
-- Plasma 6 panels float by default, leaving a gap at the screen edge. The ghost bar's
-  size is the panel's thickness plus that gap, so panels open past it (Spike S3).
+- Plasma 6 panels float by default, leaving an **8 px** gap at the screen edge
+  (`FLOATING_GAP = 8`; Spike S3). When the panel's config says `floating`, the ghost
+  bar's size is the panel's thickness plus 8, so panels open past it. Plasma docks a
+  floating panel while a window touches it (e.g. a maximized browser); panels then
+  open 8 px higher than strictly needed, which is acceptable.
 - No setting stores the Plasma height. It is re-read at install and at
   `oalc host start|restart`, so resizing the panel and running `oalc host restart`
   fixes things. The last values read are cached in oalc's state dir. `oalc host sync`
@@ -334,11 +337,34 @@ depend on it.
 - **S1. Ghost host on KWin.** With the host running, does the hidden bar keep rendering
   and `grabToImage` keep producing frames? KWin may stop frame callbacks for a surface
   it doesn't paint, and Qt then stops rendering. Try the Background layer, then others.
+  **Result (2026-12-05): works on the Background layer; no layer change needed.** Frames
+  (`omarchy.audio.png`) and text (`omarchy.clock` → `"Saturday 12:03"`) flow. Frames
+  stop while the display is powered off (DPMS off): no compositor sends frame callbacks
+  then, so this matches Hyprland and needs no fix; the pixel widget dims after 3 s and
+  recovers when the screen wakes. Other findings:
+  - `inotifywait` (package `inotify-tools`) is missing on a stock Plasma system. Omarchy's
+    `PluginRegistry` runs it to watch the plugins folder and restarts it every second
+    when it's absent, so the package must depend on `inotify-tools` (pre-existing gap,
+    also true for Hyprland users who lack it).
+  - Expected, harmless warnings: `hyprland_global_shortcuts_v1` unsupported
+    (Omarchy's global shortcuts are Hyprland-only; `oalc open` uses IPC and still
+    works), `hyprctl` not found (`Style` keeps its defaults).
+  - An overlay (`shell summon omarchy.emojis`) never appears: `Hyprland.monitors` is
+    empty (`quickshell.hyprland.ipc: ServerNotFoundError "j/monitors"`), confirming the
+    section 5 `OverlayWindow` patch is needed. The PopupCard check couldn't run: the
+    host's `omarchy.tray` has no items while Plasma owns the tray, so no PopupCard opens.
+  - Arch's `quickshell` 0.3.2 warns that it was built against Qt 6.12.0 while 6.12.1 is
+    installed. Same on the maintainer's machine; rendering works on both.
 - **S2. Plasma scripting.** Add an applet, write its config, put it immediately before
   the tray, find applets by config, remove them. Confirm each step works at runtime
   without restarting plasmashell.
 - **S3. Floating panel.** Measure the gap and confirm Omarchy panels open flush above a
   floating bottom panel, and above a non-floating one.
+  **Result (2026-12-05):** with `size-horizontal = 44` and the panel docked (a
+  maximized window touching it), the clock panel's bottom edge sits about 6 px above
+  Plasma's panel (Omarchy's own panel margin): no overlap. The floating margin is 8 px:
+  Plasma's `Panel.qml` uses the theme's `floating` SVG margins, else 8, and Breeze
+  gives 8. So `FLOATING_GAP = 8`.
 - **S4. Module loading.** plasmashell imports `oalc.plasma` from `/usr/lib/qt6/qml`, and
   a panel widget can hold a `QLocalSocket` connection without warnings.
 
