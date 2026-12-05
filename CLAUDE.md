@@ -44,6 +44,16 @@ shell (pinned commit + our patches).
   rewrites bare `Color.`), since upstream left third-party plugins to fix themselves.
   Plugins installed before this need re-stripping (reinstall/update).
 
+- **KDE Plasma support** (2026-12-05, branch `oalc-plasma`): oalc detects Hyprland or
+  Plasma (`src/oalc/desktop.py`; `hyprland.py` = the Waybar code, `plasma.py` +
+  `plasmashell.py` = Plasma). On Plasma, bar widgets are `oalc.widget` applets placed just
+  left of the tray via plasmashell scripting over D-Bus, backed by the `oalc.plasma` QML
+  module (`plasma/`, C++/CMake; `make plasma check-plasma install-plasma`); host patch
+  `04-plasma.patch` fixes overlays/popups/focused screen under KWin. Manual test passed on
+  the Plasma test laptop (`docs/manual-test.md`, KDE Plasma section). Spec
+  `docs/superpowers/specs/2026-12-05-kde-plasma-support-design.md`, plan
+  `docs/superpowers/plans/2026-12-05-oalc-plasma.md`.
+
 ## Read first
 
 | doc | what |
@@ -98,6 +108,17 @@ the old names (`alc`, `alacarte`, `alacarte-proto`). Don't copy those names forw
 - Marketplace `listingValidatedCommit` can be broken on current Omarchy while
   `upstreamValidatedCommit` works (weather-radar: CARTO tiles now need an API key; panel
   couldn't close). Hence the `--newer` option in the design.
+- **Plasma facts** (spec Spikes S1–S4): KWin renders the ghost bar on the Background
+  layer, but no compositor sends frame callbacks while the display is off (DPMS), so frames
+  stop then. plasmashell scripting (`busctl --user --json=short call org.kde.plasmashell
+  /PlasmaShell org.kde.PlasmaShell evaluateScript s …`) adds, configures, reorders
+  (`w.index = tray.index`) and removes applets live; `readConfig` returns strings. A panel
+  applet must put its content in `fullRepresentation` (`preferredRepresentation:
+  fullRepresentation`): Plasma 6.8 never built our `compactRepresentation`. A replaced QML
+  file or `.so` needs a plasmashell restart. Plasma 6 floating panels sit 8 px off the edge.
+  Omarchy's widgets/panels need a Nerd Font (`ttf-nerd-fonts-symbols`); its plugin registry
+  needs `inotifywait` (`inotify-tools`). The test laptop's login shell is zsh: wrap remote scripts in
+  `bash -s`. `ydotool --absolute` only reaches (1,1); move relatively from there.
 - Catalog: `https://raw.githubusercontent.com/omacom/omarchy-plugin-marketplace/main/site/catalog.json`.
   Omarchy pin: `omacom/omarchy` `quattro@b83d3df0840504299d3099ebf391eb8110527edd` (bumped from
   `8675600` on 2026-10-11 for the Qt 6.12 `Color` fix; our 3 patches applied unchanged).

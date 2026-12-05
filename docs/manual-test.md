@@ -128,3 +128,56 @@ Other findings:
 - **Styling (addressed):** oalc's text modules were cramped against the user's own pill widgets by default. Added a stable `oalc` CSS class on all oalc modules + a small default padding in `oalc.css`, overridable via `.oalc` / `#custom-oalc-*` (commit `5312338`).
 - **omacat jitter (not an oalc bug):** the pixel cat looks janky at rest; confirmed it looks the same on a native Omarchy install. It's the plugin's CPU-throttled 5-frame animation plus the inherent delivery jitter of the file-based pixel bridge. Event-driven frame push (design's post-v0.1 item) is the way to make the pixel route strictly cleaner; not pursued for v0.1.
 - **Startup notifications (polish):** the vendored shell probes ~18 `omarchy-*` commands at boot that oalc doesn't shim, so `_fallback` fires once per command → a burst of "Not available outside Omarchy" notifications on first host start. Cosmetic; candidate for quiet-listing those probes.
+
+---
+
+# KDE Plasma manual test
+
+Run on a Plasma 6 Wayland session with oalc installed as the pacman package
+(`cd packaging && makepkg -si`). Spec: `docs/superpowers/specs/2026-12-05-kde-plasma-support-design.md`.
+
+1. **Placement.** `oalc catalog update`, then `oalc install eduardodallecort.weather-radar --newer -y`
+   (text route) and `oalc install dev.egoist.network-throughput -y` (pixel route). Expect a backup line
+   for `plasma-org.kde.plasma.desktop-appletsrc`, `panel:` in the report, and both widgets just left of
+   the system tray. Icon glyphs render (not boxes); the pixel widget's two rows are whole.
+2. **Panels.** Click each widget: its panel opens above Plasma's panel (weather-radar centred, as it asks;
+   network-throughput at the widget). Click outside: the panel closes.
+3. **Popups.** Open a plugin PopupCard and click outside: it closes.
+4. **Overlay.** `oalc open omarchy.emojis`: the emoji overlay opens; Escape closes it.
+5. **Moved widget.** Drag a widget elsewhere (Edit Mode), then `oalc remove <id>`: it disappears from where
+   it was dragged to.
+6. **Reinstall.** Drag a widget, then `oalc install <id> -y` again: it stays where it was dragged.
+7. **Host down.** `systemctl --user stop oalc-host`: the text widget shows a dim placeholder, the pixel
+   widget dims after 3 s. `systemctl --user start oalc-host`: both come back within 5 s.
+8. **Login.** Log out and in (or delete `$XDG_RUNTIME_DIR/oalc/host.env` and restart the unit): the host
+   runs with `OALC_DESKTOP=plasma`, `shell.json` `bar.position` is `bottom`, `shell.toml` matches the panel.
+9. **Fixed placement.** `oalc install <id> --after clock -y` fails with "on KDE Plasma oalc always places
+   widgets just left of the system tray; --after, --before, --replace, --bar and --no-place are for Waybar".
+
+## Plasma results
+
+**2026-12-05 — PASS** (ThinkPad T480 test laptop: Arch, Plasma 6.8.3, Qt 6.12.1, one eDP-1 1920×1080 at
+scale 1, bottom floating 44 px panel; package built there with `makepkg -f`; clicks and keys driven with a
+temporarily installed `ydotool`, removed afterwards).
+
+- **1** weather-radar (`--newer`, green, `panel:    text route`) → `plasma/2/38`; network-throughput
+  (green, pixel) → `plasma/2/39`. Both left of the tray; radar glyph from `ttf-nerd-fonts-symbols`;
+  rates update live. First build cropped the pixel widget to the 28 px applet and cut its rows; fixed by
+  cropping to applet height + panel padding (36 px, the same ratio as Waybar's bar − 4).
+- **2** real clicks on the applets: the radar panel opens centred above the panel, the network panel at
+  the widget's x (slid in from the screen edge); an outside click closes each.
+- **3** not exercised: no installed or cached plugin uses a PopupCard (the host's own `omarchy.tray`
+  has no items while Plasma owns the tray). The patch gates it; Hyprland's path is unchanged.
+- **4** overlay opens and Escape closes it (before patch 04 it never appeared).
+- **5** radar moved to index 0, then removed: gone; only `plasma/2/39` remained.
+- **6** network-throughput moved to index 3, reinstalled: still at index 3.
+- **7** stop: radar → dim placeholder, network → dimmed last frame; start: both fresh again.
+- **8** simulated (deleted `host.env`, restarted the unit): `OALC_DESKTOP=plasma`, `bottom`,
+  `size-horizontal = 52` (44 + 8 floating gap) from the remembered panel geometry.
+- **9** `--after` and `--no-place` refused with the exact text; nothing fetched.
+
+Hyprland regression check (author's machine, same day): `make install` + `oalc host restart` left
+`shell.json` and `shell.toml` byte-identical and `host.env` gained only `OALC_DESKTOP="hyprland"`;
+the weather-radar panel still opens under its Waybar module; deleting `host.env` and restarting the
+unit brought the host back with `OALC_DESKTOP=hyprland`; no new QML warnings. The v0.1 sections that
+remove the author's plugins (8) weren't re-run.

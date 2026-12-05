@@ -3,7 +3,9 @@
 Run [Omarchy](https://omarchy.org) 4 shell plugins from
 [plugins.omarchy.org](https://plugins.omarchy.org/) on a regular Arch + Hyprland + Waybar
 system. Bar widgets show up as Waybar modules. Their panels, services and overlays run in
-a hidden Quickshell host built from Omarchy's own shell.
+a hidden Quickshell host built from Omarchy's own shell. It also runs on Arch + KDE Plasma
+(Wayland), where bar widgets go in Plasma's own panel (see [KDE Plasma](#kde-plasma)).
+oalc works out which desktop it's on by itself.
 
 ## How it works
 
@@ -60,7 +62,34 @@ Plugins are unsandboxed code that runs with your permissions, as on Omarchy. oal
 exactly the commit the marketplace checked (or the one you name), shows the diff on
 update, and never runs a plugin's install scripts.
 
+## KDE Plasma
+
+On a Plasma 6 Wayland session, oalc puts each bar widget in Plasma's panel, just left of
+the system tray: an `oalc widget` applet that shows the widget's text in Plasma's font and
+colours (text route) or the frames the host renders (pixel route). Clicking it opens the
+plugin's panel above it. Overlays and services work as on Hyprland.
+
+- **Install oalc as the pacman package** (`cd packaging && makepkg -si`): Plasma only loads
+  the applet's compiled part from `/usr`. The package pulls in a Nerd Font for the icons.
+- **Placement is fixed.** `--after`, `--before`, `--replace`, `--bar` and `--no-place` are
+  Waybar-only. Drag a widget anywhere afterwards in Edit Mode; reinstalling or updating
+  keeps it there, and `oalc remove` finds it wherever it is.
+- oalc backs up `~/.config/plasma-org.kde.plasma.desktop-appletsrc` before each edit
+  (`…appletsrc.oalc-YYYYmmdd-HHMMSS`).
+- The hidden bar matches the tray panel's edge and thickness. After resizing the panel,
+  run `oalc host restart`.
+- Plugins that call Hyprland APIs are graded yellow: parts of them may not work.
+- After upgrading the package, restart Plasma's shell to load the new applet:
+  `systemctl --user restart plasma-plasmashell`.
+
+oalc detects the desktop from the session (`HYPRLAND_INSTANCE_SIGNATURE`, or
+`XDG_CURRENT_DESKTOP=KDE` on Wayland) and remembers it for sessions that can't tell, such as
+SSH; `OALC_DESKTOP=hyprland|plasma` overrides it. Before every host start the unit runs
+`oalc host sync`, which rewrites the host's environment and bar geometry for the session.
+
 ## Development
 
-`uv run pytest`, `make check`, `docs/manual-test.md`. The design is in
-`docs/superpowers/specs/2026-09-18-oalc-v0.1-design.md`.
+`uv run pytest`, `make check`, `make check-plasma` (the Plasma applet's QtTest suites;
+needs `cmake`), `docs/manual-test.md`. The design is in
+`docs/superpowers/specs/2026-09-18-oalc-v0.1-design.md`; Plasma support in
+`docs/superpowers/specs/2026-12-05-kde-plasma-support-design.md`.
