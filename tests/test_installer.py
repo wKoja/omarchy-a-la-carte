@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from oalc.catalog import Catalog, Entry
+from oalc.hyprland import HyprlandDesktop
 from oalc.installer import InstallError, Installer, InstallOptions
 from oalc.paths import Install, Paths
 from oalc.settings import Settings
@@ -96,8 +97,9 @@ def world(tmp_path):
     out = io.StringIO()
     ns = SimpleNamespace(tmp=tmp_path, paths=paths, install=install, out=out, host=FakeHost(), answers=[], diffs=[])
     waybar = Waybar(paths, out, proc=tmp_path / "proc", now=lambda: datetime(2026, 9, 18, 20, 0, 0))
+    settings = Settings(waybar_height=40)
     ns.installer = Installer(
-        paths, install, Settings(waybar_height=40), ns.host, waybar, out=out,
+        paths, install, settings, ns.host, HyprlandDesktop(paths, install, settings, waybar, out), out=out,
         confirm=lambda prompt: ns.answers.pop(0) if ns.answers else True,
         diff=lambda old, new: ns.diffs.append((old, new)), schemes=("file",),
     )

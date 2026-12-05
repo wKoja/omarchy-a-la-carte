@@ -11,6 +11,7 @@ from oalc.catalog import Catalog, CatalogError, Entry
 from oalc.desktop import DesktopError
 from oalc.fetch import FetchError
 from oalc.host import Host, HostError
+from oalc.hyprland import HyprlandDesktop
 from oalc.installer import InstallError, Installer, InstallOptions, report_lines
 from oalc.layout import LayoutError
 from oalc.manifest import ManifestError
@@ -50,7 +51,8 @@ class App:
 
     @cached_property
     def installer(self) -> Installer:
-        return Installer(self.paths, self.install, self.settings, self.host, self.waybar, self.out)
+        desktop = HyprlandDesktop(self.paths, self.install, self.settings, self.waybar, self.out)
+        return Installer(self.paths, self.install, self.settings, self.host, desktop, self.out)
 
     @cached_property
     def style(self) -> Style:

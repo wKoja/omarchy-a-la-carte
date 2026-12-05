@@ -54,6 +54,11 @@ def remove(config: dict, plugin_id: str) -> bool:
     return found
 
 
+def set_position(config: dict, position: str) -> None:
+    """Which screen edge the host's hidden bar sits on ("top" | "bottom")."""
+    config.setdefault("bar", {})["position"] = position
+
+
 def add_bar_widget(config: dict, plugin_id: str, section: str, render: str, scale: int) -> None:
     remove(config, plugin_id)
     sections = config.setdefault("bar", {}).setdefault("layout", {})

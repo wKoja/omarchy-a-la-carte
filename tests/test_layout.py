@@ -73,3 +73,15 @@ def test_shell_toml_sets_bar_height(tmp_path):
     path = tmp_path / "shell.toml"
     layout.write_shell_toml(path, 40)
     assert "[bar]\nsize-horizontal = 40\n" in path.read_text()
+
+
+def test_set_position():
+    config = {"bar": {"position": "top"}}
+    layout.set_position(config, "bottom")
+    assert config["bar"]["position"] == "bottom"
+
+
+def test_set_position_creates_bar():
+    config = {}
+    layout.set_position(config, "top")
+    assert config == {"bar": {"position": "top"}}

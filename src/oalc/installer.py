@@ -3,20 +3,21 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
 from oalc import layout
 from oalc.analyze import Report
 from oalc.catalog import Catalog, Entry
+from oalc.desktop import Desktop
 from oalc.host import Host
 from oalc.manifest import is_plugin_id
 from oalc.paths import Install, Paths
 from oalc.pipeline import PROVENANCE_FILE, CommitChoice, Inspection, choose_commit, prepare
 from oalc.settings import Settings
 from oalc.style import Style
-from oalc.waybar import Placement, Waybar, WaybarError, module_name, pixel_module, text_module
+from oalc.waybar import Placement
 
 GRADE_TEXT = {
     "green": "should work under the oalc host",
@@ -100,7 +101,7 @@ class Installer:
     install: Install
     settings: Settings
     host: Host
-    waybar: Waybar
+    desktop: Desktop
     out: TextIO = sys.stdout
     confirm: Callable[[str], bool] = ask
     diff: Callable[[Path, Path], None] = show_diff
@@ -153,13 +154,6 @@ class Installer:
             self.say(line)
         self.say(self.style.warn(WARNING))
 
-    def _bar_height(self) -> int:
-        if self.settings.waybar_height is None:
-            self.settings.waybar_height = self.waybar.detect_height()
-            self.settings.save(self.paths.settings_file)
-            self.say(f"Waybar height: {self.settings.waybar_height}px (saved as [waybar] height in {self.paths.settings_file})")
-        return self.settings.waybar_height
-
     def _activate(self, insp: Inspection, staged: Path, opts: InstallOptions) -> None:
         manifest, report = insp.manifest, insp.report
         dest = self.paths.plugins_dir / manifest.id
@@ -175,15 +169,18 @@ class Installer:
         prov.update(route=route if is_bar else None, scale=scale)
         (dest / PROVENANCE_FILE).write_text(json.dumps(prov, indent=2) + "\n")
 
-        height = self._bar_height()
+        geometry = self.desktop.geometry(live=True)
+        if geometry is None:
+            raise InstallError("can't tell the bar's height")
         config = layout.load(self.paths.shell_json, self.install.defaults_file)
+        layout.set_position(config, geometry.position)
         if is_bar:
             section = (manifest.raw.get("barWidget") or {}).get("defaultSection", "right")
             layout.add_bar_widget(config, manifest.id, section, route, scale)
         else:
             layout.add_plugin(config, manifest.id)
         layout.save(self.paths.shell_json, config)
-        layout.write_shell_toml(self.paths.shell_toml, height)
+        layout.write_shell_toml(self.paths.shell_toml, geometry.size)
 
         # A restart, not a rescan: the QML engine keeps serving cached
         # components for files replaced in place.
@@ -199,40 +196,10 @@ class Installer:
         record = installed.get(manifest.id) or {"module": None, "placement": None}
         record.update(commit=insp.commit, commitSource=insp.choice.source)
         if is_bar:
-            self._add_to_waybar(manifest.id, route, scale, height, section, opts, record)
+            self.desktop.place(manifest.id, route, scale, section, opts, record)
         installed[manifest.id] = record
         save_installed(self.paths.installed_file, installed)
         self.say(self.style.installed(manifest.id))
-
-    def _add_to_waybar(self, plugin_id: str, route: str, scale: int, height: int,
-                       section: str, opts: "InstallOptions", record: dict) -> None:
-        old = record.get("module")
-        prefix = "custom/" if route == "text" else "cffi/"
-        if old and not old.startswith(prefix):
-            self._remove_from_waybar(record)  # the route changed; the old module goes
-            old = None
-        name = old or module_name(plugin_id, route, set(self.waybar.modules()))
-        if route == "text":
-            definition = text_module(self.install.oalc_bin, plugin_id)
-        else:
-            definition = pixel_module(self.install.waybar_module, plugin_id, height, scale)
-        placement = opts.placement
-        if record.get("placement"):
-            placement = None  # placed by an earlier install; keep it
-        elif placement is None and not opts.no_place:
-            placement = Placement("append", section=section, bar=opts.bar)  # default: the plugin's section
-        try:
-            placed = self.waybar.add(name, definition, placement)
-        except WaybarError as exc:
-            self.say(str(exc))
-            placed = False
-        if placed:
-            record["placement"] = asdict(placement)
-        elif not record.get("placement"):
-            self.say(f'Waybar module "{name}" is defined; put it in a modules list in your Waybar config to show it.')
-        record["module"] = name
-        stale = route == "pixel" and self.waybar.module_is_stale(self.install.waybar_module)
-        self.waybar.reload(restart=stale)
 
     # --- remove ---------------------------------------------------------------
 
@@ -246,10 +213,7 @@ class Installer:
         dest = self.paths.plugins_dir / plugin_id
         if record is None and not dest.exists():
             raise InstallError(f"{plugin_id} is not installed")
-        if record and record.get("module"):
-            self._remove_from_waybar(record)
-        if self.waybar.drop_modules_for(plugin_id):  # safety net: an orphaned module a failed install left behind
-            self.waybar.reload()
+        self.desktop.unplace(plugin_id, record or {})
         config = layout.load(self.paths.shell_json, self.install.defaults_file)
         if layout.remove(config, plugin_id):
             layout.save(self.paths.shell_json, config)
@@ -259,18 +223,6 @@ class Installer:
         if self.host.active():
             self.host.restart()
         self.say(self.style.removed(plugin_id))
-
-    def _remove_from_waybar(self, record: dict) -> None:
-        name, placement = record["module"], record.get("placement")
-        try:
-            self.waybar.remove(name, Placement(**placement) if placement else None)
-        except WaybarError as exc:
-            self.say(str(exc))
-        if not placement:
-            self.say(f'Take "{name}" out of your Waybar modules list if you added it by hand.')
-        self.waybar.reload()
-        record["module"] = None
-        record["placement"] = None
 
     # --- list / update ----------------------------------------------------------
 
