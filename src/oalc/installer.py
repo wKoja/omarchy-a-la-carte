@@ -24,6 +24,7 @@ GRADE_TEXT = {
     "yellow": "has native code or install scripts; manual setup likely",
     "red": "calls Omarchy commands oalc can't provide",
 }
+PLASMA_HYPRLAND_TEXT = "uses Hyprland APIs; parts may not work on Plasma"
 WARNING = (
     "Plugins are unsandboxed code that runs with your permissions. oalc installs exactly\n"
     "the commit shown above and never runs a plugin's install scripts."
@@ -36,12 +37,14 @@ class InstallError(Exception):
 
 def report_lines(r: Report, style: Style) -> list[str]:
     lines = [
-        style.grade_line(r.grade, GRADE_TEXT[r.grade]),
+        style.grade_line(r.grade, PLASMA_HYPRLAND_TEXT if r.grade == "yellow" and not (r.native_files or r.install_scripts)
+                         else GRADE_TEXT[r.grade]),
         f"  kinds:    {', '.join(r.kinds)}",
         f"  hyprland: {'yes' if r.uses_hyprland else 'no'}",
     ]
     if r.route:
-        lines.append(f"  waybar:   {r.route} route" + (f" at {r.scale}x" if r.route == "pixel" else ""))
+        label = "panel: " if r.desktop == "plasma" else "waybar:"
+        lines.append(f"  {label}   {r.route} route" + (f" at {r.scale}x" if r.route == "pixel" else ""))
     for cmd, ok in sorted(r.commands.items()):
         lines.append(style.command(cmd, ok))
     for p in sorted(r.omarchy_paths):

@@ -441,3 +441,12 @@ def test_orphan_without_record_removes_on_any_desktop(world_plasma):
     (world_plasma.paths.plugins_dir / "acme.orphan").mkdir(parents=True)
     world_plasma.installer.remove_plugin("acme.orphan")
     assert not (world_plasma.paths.plugins_dir / "acme.orphan").exists()
+
+
+def test_report_lines_on_plasma():
+    from oalc.analyze import Report
+    from oalc.installer import PLASMA_HYPRLAND_TEXT, report_lines
+    from oalc.style import Style
+    lines = report_lines(Report("p", ("bar-widget",), uses_hyprland=True, desktop="plasma", route="text"), Style(False))
+    assert lines[0] == f"compatibility: yellow: {PLASMA_HYPRLAND_TEXT}"
+    assert "  panel:    text route" in lines and not any(l.startswith("  waybar:") for l in lines)

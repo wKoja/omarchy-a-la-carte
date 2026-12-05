@@ -171,3 +171,14 @@ def test_shimmed_commands_reads_real_files_only(tmp_path):
     (tmp_path / "omarchy-menu").symlink_to("_fallback")
     assert shimmed_commands(tmp_path) == frozenset({"omarchy-shell"})
     assert shimmed_commands(tmp_path / "missing") == frozenset()
+
+
+def test_plasma_grades_hyprland_use_yellow(tmp_path):
+    files = {"BarWidget.qml": "import Quickshell.Hyprland\nItem {}\n"}
+    assert run(tmp_path, files, desktop="plasma").grade == "yellow"
+    assert run(tmp_path, files).grade == "green"  # Hyprland unchanged
+
+
+def test_red_still_wins_on_plasma(tmp_path):
+    files = {"BarWidget.qml": 'import Quickshell.Hyprland\nItem { property string c: "omarchy-theme-set" }\n'}
+    assert run(tmp_path, files, desktop="plasma").grade == "red"

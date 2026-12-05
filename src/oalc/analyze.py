@@ -51,6 +51,7 @@ class Report:
     install_scripts: list[str] = field(default_factory=list)
     route: str | None = None
     scale: int = 1
+    desktop: str = "hyprland"
 
     @property
     def unsupported_commands(self) -> list[str]:
@@ -61,6 +62,8 @@ class Report:
         if self.unsupported_commands:
             return "red"
         if self.native_files or self.install_scripts:
+            return "yellow"
+        if self.desktop == "plasma" and self.uses_hyprland:
             return "yellow"
         return "green"
 
@@ -119,9 +122,10 @@ def analyze(
     bar_entry: str | None = None,
     known_commands: frozenset[str] | None = None,
     shimmed: frozenset[str] = frozenset(),
+    desktop: str = "hyprland",
 ) -> Report:
     known = omarchy_commands() if known_commands is None else known_commands
-    report = Report(plugin_id=plugin_id, kinds=kinds)
+    report = Report(plugin_id=plugin_id, kinds=kinds, desktop=desktop)
     for path in walk(plugin_dir):
         rel = str(path.relative_to(plugin_dir))
         if path.suffix in NATIVE_SUFFIXES:
