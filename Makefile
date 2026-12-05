@@ -2,12 +2,16 @@
 #   make                           build the host (build/host) and the Waybar module
 #   make check                     Python tests, C test, patch check
 #   make install PREFIX=~/.local   packaging: PREFIX=/usr DESTDIR=… SYSTEMD_USER_DIR=/usr/lib/systemd/user
+#   make plasma / check-plasma     KDE Plasma widget: build (cmake) / QtTest suites
+#   make install-plasma            install it (PLASMA_PREFIX=/usr, DESTDIR=…); Plasma loads it only from /usr
 # Set OALC_OMARCHY_SRC to a checkout of the pinned Omarchy commit to build offline.
 PREFIX ?= $(HOME)/.local
 DESTDIR ?=
 SYSTEMD_USER_DIR ?= $(PREFIX)/share/systemd/user
 HOST_BUILD ?= build/host
 LIBDIR := $(PREFIX)/lib/oalc
+PLASMA_PREFIX ?= /usr
+PLASMA_BUILD ?= build/plasma
 SHAREDIR := $(PREFIX)/share/oalc
 
 all: $(HOST_BUILD)/UPSTREAM module
@@ -47,8 +51,15 @@ uninstall:
 	rm -rf $(DESTDIR)$(LIBDIR) $(DESTDIR)$(SHAREDIR) $(DESTDIR)$(PREFIX)/share/licenses/oalc
 	rm -f $(DESTDIR)$(PREFIX)/bin/oalc $(DESTDIR)$(SYSTEMD_USER_DIR)/oalc-host.service
 
+plasma:
+	cmake -S plasma -B $(PLASMA_BUILD) -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$(PLASMA_PREFIX)
+	cmake --build $(PLASMA_BUILD)
+
+check-plasma: plasma
+	QT_QPA_PLATFORM=offscreen ctest --test-dir $(PLASMA_BUILD) --output-on-failure
+
 clean:
 	rm -rf build
 	$(MAKE) -C waybar-cffi clean
 
-.PHONY: all module check install uninstall clean
+.PHONY: all module check install uninstall clean plasma check-plasma
