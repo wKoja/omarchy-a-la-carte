@@ -458,3 +458,25 @@ def test_plasma_install_grades_with_the_desktop(world_plasma):
     world_plasma.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
     assert read(world_plasma.paths.plugins_dir / "acme.weather" / ".oalc.json")["grade"] == "yellow"
     assert "uses Hyprland APIs; parts may not work on Plasma" in world_plasma.out.getvalue()
+
+
+def test_install_refuses_plugin_recorded_under_other_desktop(world):
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    plasma = FakeDesktop()
+    world.installer.desktop = plasma
+    before = world.paths.installed_file.read_text()
+    with pytest.raises(InstallError, match="acme.weather was installed under Hyprland; run oalc remove there first"):
+        world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    assert plasma.calls == []
+    assert world.paths.installed_file.read_text() == before
+
+
+def test_install_refuses_plasma_record_on_hyprland(world):
+    world.paths.installed_file.parent.mkdir(parents=True, exist_ok=True)
+    world.paths.installed_file.write_text(json.dumps({"acme.weather": {
+        "commit": "a" * 40, "commitSource": "listing", "module": "plasma/2/31", "placement": None, "desktop": "plasma"}}))
+    repo, sha = make_plugin(world.tmp, "acme.weather")
+    with pytest.raises(InstallError, match="installed under KDE Plasma; run oalc remove there first"):
+        world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
+    assert not (world.paths.waybar / "oalc.json").exists()

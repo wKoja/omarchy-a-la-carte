@@ -120,6 +120,9 @@ class Installer:
     # --- install -------------------------------------------------------------
 
     def install_plugin(self, entry: Entry, opts: InstallOptions) -> None:
+        recorded = self._other_desktop(load_installed(self.paths.installed_file).get(entry.id))
+        if recorded is not None:
+            raise InstallError(f"{entry.id} was installed under {LABELS[recorded]}; run oalc remove there first")
         self.desktop.check_options(opts)
         self.desktop.preflight()
         choice = choose_commit(entry, opts.newer, opts.commit)
