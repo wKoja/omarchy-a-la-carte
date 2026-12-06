@@ -10,7 +10,7 @@ from oalc import bridge, layout
 from oalc import catalog as catalog_mod
 from oalc.bridge import BridgeError, OutputClosed
 from oalc.catalog import Catalog, CatalogError, Entry
-from oalc.desktop import Desktop, DesktopError, detect, remember, remembered
+from oalc.desktop import Desktop, DesktopError, LazyDesktop, detect, remember, remembered
 from oalc.fetch import FetchError
 from oalc.host import Host, HostError
 from oalc.hyprland import HyprlandDesktop
@@ -71,7 +71,7 @@ class App:
 
     @cached_property
     def installer(self) -> Installer:
-        return Installer(self.paths, self.install, self.settings, self.host, self.desktop, self.out)
+        return Installer(self.paths, self.install, self.settings, self.host, LazyDesktop(lambda: self.desktop), self.out)
 
     @cached_property
     def style(self) -> Style:

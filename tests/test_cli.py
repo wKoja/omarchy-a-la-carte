@@ -337,3 +337,11 @@ def test_list_does_not_detect_the_desktop(app, fake, capsys):
     app.env = {}  # no desktop: list and status must still work
     app.out = sys.stdout
     assert main(["list"], app=app) == 0
+
+
+def test_list_works_where_no_desktop_is_detected(tmp_path):
+    out = io.StringIO()
+    app = App(Paths.from_env({"HOME": str(tmp_path)}), Install(tmp_path / "prefix"), out=out, env={})
+    app.host = SimpleNamespace(active=lambda: False)  # no systemctl; the real Installer lists
+    assert main(["list"], app=app) == 0
+    assert "no plugins installed" in out.getvalue()

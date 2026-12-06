@@ -4,7 +4,7 @@ Hyprland puts bar widgets in Waybar; KDE Plasma puts them in Plasma's own
 panel. Everything desktop-specific sits behind the `Desktop` protocol, so the
 installer and the CLI don't care which one they're talking to.
 """
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
@@ -48,6 +48,17 @@ class Desktop(Protocol):
 
     def unplace(self, plugin_id: str, record: dict) -> None:
         """Take the plugin's bar widget out of this desktop's bar."""
+
+
+class LazyDesktop:
+    """Stands in for the session's desktop and looks it up on first use, so commands
+    that never touch the bar (`oalc list`) work where no desktop can be detected."""
+
+    def __init__(self, resolve: Callable[[], "Desktop"]):
+        self._resolve = resolve
+
+    def __getattr__(self, name: str):
+        return getattr(self._resolve(), name)
 
 
 def detect(env: Mapping[str, str]) -> str:
