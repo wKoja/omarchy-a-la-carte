@@ -137,3 +137,20 @@ def test_restart():
     run = FakeRun()
     PlasmaShell(run).restart()
     assert run.calls == [["systemctl", "--user", "restart", "plasma-plasmashell"]]
+
+
+def test_scans_cover_desktop_containments():
+    data = LAPTOP_PANELS + [{"id": 1, "screen": 0, "location": "desktop", "height": 0, "floating": False,
+                             "isDesktop": True, "applets": [{"id": 50, "type": APPLET, "index": -1, "pluginId": "acme.weather"}]}]
+    run = FakeRun([reply(json.dumps(data))])
+    panels = PlasmaShell(run).panels()
+    assert "desktops()" in script_of(run)
+    assert [p.is_desktop for p in panels] == [False, True]
+    assert panels[1].applets[0].plugin_id == "acme.weather"
+
+
+def test_configure_and_remove_reach_desktop_containments():
+    run = FakeRun([reply("true"), reply("true")])
+    PlasmaShell(run).configure(50, "text", 1)
+    PlasmaShell(run).remove_applets([50])
+    assert "desktops()" in script_of(run, 0) and "desktops()" in script_of(run, 1)

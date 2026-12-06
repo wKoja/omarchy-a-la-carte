@@ -228,3 +228,26 @@ def test_fresh_module_no_note(d):
     write_proc(d.proc, 901, "waybar", "x oalc/plasma/liboalcplasma.so (deleted)\n")
     d.place("acme.weather", "text", 1, "right", InstallOptions(), {})
     assert STALE_NOTE not in d.out.getvalue()
+
+
+def desktop_containment(applets=()):
+    return Panel(1, 0, "desktop", 0, False, tuple(applets), is_desktop=True)
+
+
+def test_remove_reaches_a_widget_dragged_onto_the_desktop(d):
+    d.shell.panels_ = [laptop_panel(), desktop_containment([Applet(50, APPLET, -1, "acme.weather")])]
+    d.unplace("acme.weather", {})
+    assert d.shell.removed == [[50]]
+
+
+def test_reinstall_keeps_a_widget_on_the_desktop(d):
+    d.shell.panels_ = [laptop_panel(), desktop_containment([Applet(50, APPLET, -1, "acme.weather")])]
+    d.place("acme.weather", "text", 1, "right", InstallOptions(), record := {})
+    assert d.shell.added == [] and d.shell.configured == [(50, "text", 1)]
+    assert record["module"] == "plasma/1/50"
+
+
+def test_tray_search_ignores_desktop_containments(d):
+    d.shell.panels_ = [desktop_containment(STOCK)]  # a tray widget on the desktop isn't a panel
+    with pytest.raises(InstallError, match="add one to a panel"):
+        d.place("acme.weather", "text", 1, "right", InstallOptions(), {})

@@ -16,10 +16,14 @@ BUSCTL = ["busctl", "--user", "--json=short", "call", "org.kde.plasmashell", "/P
           "org.kde.PlasmaShell", "evaluateScript", "s"]
 SCRIPT_ERROR = "Call failed: Error: "
 
-# Finds a widget by id in one panel, or in every panel.
-FIND = """
-function findIn(p, id) { var r = null; p.widgets().forEach(function (w) { if (w.id === id) r = w; }); return r; }
-function findAnywhere(id) { var r = null; panels().forEach(function (p) { r = r || findIn(p, id); }); return r; }
+# Every containment a widget can live in: the panels, and the desktops (a widget
+# dragged off a panel in Edit Mode lands on the desktop).
+ALL = "panels().concat(desktops())"
+
+# Finds a widget by id in one containment, or in any of them.
+FIND = f"""
+function findIn(p, id) {{ var r = null; p.widgets().forEach(function (w) {{ if (w.id === id) r = w; }}); return r; }}
+function findAnywhere(id) {{ var r = null; {ALL}.forEach(function (p) {{ r = r || findIn(p, id); }}); return r; }}
 """
 
 
@@ -43,6 +47,7 @@ class Panel:
     height: int  # thickness, without the floating margin
     floating: bool
     applets: tuple[Applet, ...]
+    is_desktop: bool = False  # a desktop containment, not a panel
 
 
 def _config_writes(route: str, scale: int) -> str:
@@ -81,21 +86,26 @@ class PlasmaShell:
             raise PlasmaError(f"unexpected reply from plasmashell: {text!r}") from exc
 
     def panels(self) -> list[Panel]:
+        """The panels, then the desktop containments (is_desktop), with their widgets."""
         data = self._json(f"""
-var out = panels().map(function (p) {{
-  return {{id: p.id, screen: p.screen, location: p.location, height: p.height, floating: !!p.floating,
+function describe(p, isDesktop) {{
+  return {{id: p.id, screen: p.screen, location: isDesktop ? "desktop" : p.location,
+    height: isDesktop ? 0 : p.height, floating: !isDesktop && !!p.floating, isDesktop: isDesktop,
     applets: p.widgets().map(function (w) {{
       var pid = "";
       if (w.type === {json.dumps(APPLET)}) {{ w.currentConfigGroup = ["General"]; pid = String(w.readConfig("pluginId") || ""); }}
       return {{id: w.id, type: w.type, index: w.index, pluginId: pid}};
     }})}};
-}});
+}}
+var out = panels().map(function (p) {{ return describe(p, false); }})
+  .concat(desktops().map(function (d) {{ return describe(d, true); }}));
 print(JSON.stringify(out));
 """)
         try:
             return [
                 Panel(int(p["id"]), int(p["screen"]), str(p["location"]), int(p["height"]), bool(p["floating"]),
-                      tuple(Applet(int(a["id"]), str(a["type"]), int(a["index"]), str(a["pluginId"])) for a in p["applets"]))
+                      tuple(Applet(int(a["id"]), str(a["type"]), int(a["index"]), str(a["pluginId"])) for a in p["applets"]),
+                      bool(p.get("isDesktop", False)))
                 for p in data
             ]
         except (KeyError, TypeError, ValueError) as exc:
@@ -141,7 +151,7 @@ print(JSON.stringify(w.index === target));
         ids = json.dumps([int(i) for i in applet_ids])
         return self._json(f"""
 var ids = {ids};
-panels().forEach(function (p) {{
+{ALL}.forEach(function (p) {{
   p.widgets().forEach(function (w) {{ if (ids.indexOf(w.id) !== -1) w.remove(); }});
 }});
 print(JSON.stringify(true));

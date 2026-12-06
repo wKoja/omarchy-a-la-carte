@@ -41,7 +41,7 @@ STALE_NOTE = (
 
 def tray_panel(panels: list[Panel]) -> Panel:
     """The panel holding the system tray (the first screen's, if several do)."""
-    with_tray = [p for p in panels if any(a.type == TRAY for a in p.applets)]
+    with_tray = [p for p in panels if not p.is_desktop and any(a.type == TRAY for a in p.applets)]
     if not with_tray:
         raise InstallError(NO_TRAY)
     panel = min(with_tray, key=lambda p: (p.screen, p.id))
