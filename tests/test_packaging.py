@@ -63,3 +63,14 @@ def test_cmake_installs_the_applet_package():
 def test_make_check_does_not_need_cmake():
     recipe = re.search(r"^check:\n((?:\t.*\n)+)", (ROOT / "Makefile").read_text(), re.M).group(1)
     assert "cmake" not in recipe and "plasma" not in recipe
+
+
+def test_applet_shows_its_own_tooltip():
+    # The panel shows the full representation inline, so Plasma's own compact-applet
+    # tooltip (toolTipMainText) never appears: the applet needs a ToolTipArea.
+    main = (ROOT / "plasma/package/contents/ui/main.qml").read_text()
+    assert "import org.kde.plasma.core as PlasmaCore" in main
+    assert "PlasmaCore.ToolTipArea" in main
+    assert "oalc host is not running" in main
+    # A pixel widget's tooltip arrives after the pointer enters; show it then.
+    assert "showToolTip()" in main

@@ -153,6 +153,10 @@ Run on a Plasma 6 Wayland session with oalc installed as the pacman package
    runs with `OALC_DESKTOP=plasma`, `shell.json` `bar.position` is `bottom`, `shell.toml` matches the panel.
 9. **Fixed placement.** `oalc install <id> --after clock -y` fails with "on KDE Plasma oalc always places
    widgets just left of the system tray; --after, --before, --replace, --bar and --no-place are for Waybar".
+10. **Tooltips.** Hover a widget whose plugin has a tooltip (network-throughput: "Show network activity by
+    process"): it shows on the first hover. Stop the host and hover a text widget: "oalc host is not running".
+11. **Dragged to the desktop.** Drag a widget off the panel onto the desktop (Edit Mode), then
+    `oalc remove <id>`: it disappears from the desktop too.
 
 ## Plasma results
 
@@ -175,6 +179,12 @@ temporarily installed `ydotool`, removed afterwards).
 - **8** simulated (deleted `host.env`, restarted the unit): `OALC_DESKTOP=plasma`, `bottom`,
   `size-horizontal = 52` (44 + 8 floating gap) from the remembered panel geometry.
 - **9** `--after` and `--no-place` refused with the exact text; nothing fetched.
+- **10** (after the final review) the first build showed no tooltips: an applet shown inline gets no
+  Plasma tooltip. Added a `ToolTipArea`, plus a show-on-arrival for the pixel route's tooltip, which is
+  fetched on hover. Now network-throughput's tooltip shows on the first hover, and a text widget shows
+  "oalc host is not running" while the host is stopped. weather-radar has no tooltip text, so none shows.
+- **11** (after the final review) a second weather-radar applet on the desktop containment (what a drag
+  off the panel leaves) was removed together with the panel one by `oalc remove`.
 
 Hyprland regression check (author's machine, same day): `make install` + `oalc host restart` left
 `shell.json` and `shell.toml` byte-identical and `host.env` gained only `OALC_DESKTOP="hyprland"`;
