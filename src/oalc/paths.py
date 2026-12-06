@@ -17,6 +17,7 @@ class Paths:
     data: Path
     runtime: Path
     waybar: Path
+    xdg_config: Path | None = None  # None: config's parent
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Paths":
@@ -27,14 +28,20 @@ class Paths:
             value = env.get(var)
             return Path(value) if value else home / fallback
 
+        def override(var: str, default: Path) -> Path:
+            # OALC_CONFIG_DIR/OALC_STATE_DIR come from host.env when the host unit runs
+            # `oalc host sync`: keep the dirs the host was started with.
+            return Path(env[var]) if env.get(var) else default
+
         runtime_base = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
         return cls(
-            config=base("XDG_CONFIG_HOME", ".config") / APP,
-            state=base("XDG_STATE_HOME", ".local/state") / APP,
+            config=override("OALC_CONFIG_DIR", base("XDG_CONFIG_HOME", ".config") / APP),
+            state=override("OALC_STATE_DIR", base("XDG_STATE_HOME", ".local/state") / APP),
             cache=base("XDG_CACHE_HOME", ".cache") / APP,
             data=base("XDG_DATA_HOME", ".local/share") / APP,
             runtime=Path(env["OALC_RUNTIME_DIR"]) if env.get("OALC_RUNTIME_DIR") else runtime_base / APP,
             waybar=base("XDG_CONFIG_HOME", ".config") / "waybar",
+            xdg_config=base("XDG_CONFIG_HOME", ".config"),
         )
 
     @property
@@ -90,8 +97,8 @@ class Paths:
 
     @property
     def plasma_appletsrc(self) -> Path:
-        # Plasma's panel layout; config is <XDG_CONFIG_HOME>/oalc.
-        return self.config.parent / "plasma-org.kde.plasma.desktop-appletsrc"
+        # Plasma's panel layout, in XDG_CONFIG_HOME.
+        return (self.xdg_config or self.config.parent) / "plasma-org.kde.plasma.desktop-appletsrc"
 
 
 @dataclass(frozen=True)

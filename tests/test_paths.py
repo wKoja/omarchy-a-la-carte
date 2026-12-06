@@ -79,3 +79,14 @@ def test_desktop_paths():
     assert p.desktop_file == Path("/h/.local/state/oalc/desktop")
     assert p.plasma_geometry_file == Path("/h/.local/state/oalc/plasma-panel.json")
     assert p.plasma_appletsrc == Path("/h/.config/plasma-org.kde.plasma.desktop-appletsrc")
+
+
+def test_host_dirs_override(tmp_path):
+    # The host unit's ExecStartPre (`oalc host sync`) inherits these from host.env:
+    # keep the dirs the host was started with rather than re-deriving them.
+    p = Paths.from_env({"HOME": "/h", "OALC_CONFIG_DIR": "/x/cfg", "OALC_STATE_DIR": "/x/state"})
+    assert p.config == Path("/x/cfg")
+    assert p.state == Path("/x/state")
+    assert p.installed_file == Path("/x/state/installed.json")
+    assert p.plasma_appletsrc == Path("/h/.config/plasma-org.kde.plasma.desktop-appletsrc")
+    assert p.waybar == Path("/h/.config/waybar")
