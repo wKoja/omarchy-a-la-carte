@@ -9,9 +9,9 @@ oalc works out which desktop it's on by itself.
 
 ## How it works
 
-- **The host** is Omarchy's `shell/` at a pinned commit plus three small patches: it uses
-  oalc's config dirs, runs a "ghost" bar that is mapped but invisible, and loads the oalc
-  bridge. It runs as `oalc-host.service` next to your Waybar, mako and hypridle, with
+- **The host** is Omarchy's `shell/` at a pinned commit plus four small patches: it uses
+  oalc's config dirs, runs a "ghost" bar that is mapped but invisible, loads the oalc
+  bridge, and fixes overlays and popups under KDE Plasma's KWin. It runs as `oalc-host.service` next to your Waybar, mako and hypridle, with
   Omarchy's lock, idle, notifications, OSD and polkit turned off.
 - **Waybar** gets each bar widget one of two ways:
   - **Text route:** a `custom/oalc-<name>` module fed by `oalc bridge watch`, in
@@ -47,9 +47,14 @@ oalc open <id>                                     # summon a panel/overlay (for
 oalc host start|stop|restart|status
 ```
 
-oalc edits your Waybar config with minimal text changes. Each edit gets a timestamped
-backup next to the file (`config.oalc-YYYYmmdd-HHMMSS`) and prints a diff. If the config
-has comments (JSONC), oalc prints what to add by hand instead. Settings live in
+oalc edits your Waybar config with minimal text changes, and leaves comments and
+formatting alone (JSONC is fine). It finds the config and style sheet the way Waybar does,
+or uses the ones Waybar was started with (`-c`, `-s`). Each edit gets a timestamped
+backup next to the file (`config.oalc-YYYYmmdd-HHMMSS`) and prints a diff. Without a flag,
+a widget goes in its plugin's section on every bar; `--after`/`--before`/`--replace` edit
+the first bar listing that module (also inside a `group/…`), and `--bar OUTPUT` picks the
+bar Waybar shows on that output. If oalc can't place it, it says what to add by hand. The
+hidden bar sits on the same edge as Waybar (top or bottom). Settings live in
 `~/.config/oalc/oalc.toml` (`[waybar] height`, `[bridge] frame-ms`,
 `[terminal] command`).
 

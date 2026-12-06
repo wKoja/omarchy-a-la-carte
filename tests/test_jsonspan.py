@@ -26,7 +26,31 @@ def test_array_of_bars():
     assert [bar.value["output"] for bar in root.items] == ["DP-2", "HDMI"]
 
 
-@pytest.mark.parametrize("bad", ['{"a": 1,}', "[1 2]", '{"a" 1}', "// c\n{}", '{"a": tru}', "", "{} x"])
-def test_rejects_what_json_rejects(bad):
+# Waybar reads its config with jsoncpp's defaults: comments and trailing commas are fine.
+JSONC = """\ufeff// -*- mode: jsonc -*-
+{
+    // "layer": "top", // a commented-out key
+    "height": 30, /* block
+    comment */ "modules-right": [
+        "network", // trailing comment
+        // "battery",
+        "clock",
+    ],
+    "url": "http://x//y /* not a comment */",
+}
+"""
+
+
+def test_accepts_what_waybar_accepts():
+    root = parse(JSONC)
+    assert root.value == {"height": 30, "modules-right": ["network", "clock"], "url": "http://x//y /* not a comment */"}
+    mods = root.members["modules-right"]
+    assert [JSONC[i.start:i.end] for i in mods.items] == ['"network"', '"clock"']
+    assert JSONC[root.key_starts["height"]:].startswith('"height"')
+
+
+@pytest.mark.parametrize("bad", ["[1 2]", '{"a" 1}', '{"a": tru}', "", "{} x", "[1,,2]", "[,]", "{,}",
+                                 "{'a': 1}", "/* open\n{}", "{} /", '{"a": 1 / 2}'])
+def test_rejects_what_waybar_rejects(bad):
     with pytest.raises(JsonSpanError):
         parse(bad)

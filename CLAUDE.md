@@ -54,6 +54,17 @@ shell (pinned commit + our patches).
   `docs/superpowers/specs/2026-12-05-kde-plasma-support-design.md`, plan
   `docs/superpowers/plans/2026-12-05-oalc-plasma.md`.
 
+- **Waybar generality** (2026-12-06, branch `waybar-generic`): checked against Waybar
+  0.16's source and a config corpus (Waybar's default, Omarchy 3's, multi-monitor,
+  groups, JSONC). `jsonspan` now reads what Waybar's jsoncpp reads (comments, trailing
+  commas, BOM), so JSONC configs are edited in place. `--bar` follows Waybar's
+  `isValidOutput` (no `output` = every monitor, `!X`, `*`, `$VAR`); anchors are found
+  inside the `group/*` lists a bar shows; a default placement that finds no list is an
+  error, not a silent success. Config/style lookup follows Waybar (`config` before
+  `config.jsonc`; `$WAYBAR_CONFIG_DIR`, `~/waybar/`; `style-dark/light.css`). The hidden
+  bar follows Waybar's `position` (bottom supported; vertical warns). Multi-bar
+  `--after/--before/--replace` stay first-bar-only (the user's call).
+
 ## Read first
 
 | doc | what |
@@ -119,6 +130,13 @@ the old names (`alc`, `alacarte`, `alacarte-proto`). Don't copy those names forw
   Omarchy's widgets/panels need a Nerd Font (`ttf-nerd-fonts-symbols`); its plugin registry
   needs `inotifywait` (`inotify-tools`). The test laptop's login shell is zsh: wrap remote scripts in
   `bash -s`. `ydotool --absolute` only reaches (1,1); move relatively from there.
+- **oalc's CSS import must be absolute.** A relative `@import "oalc.css"` breaks Waybar
+  (it exits: "Can't open style file") when the style sheet isn't next to `oalc.css`
+  (`-s` elsewhere), or when the CSS has any `#rrggbbaa` colour: Waybar then rewrites it
+  to `rgba()` and loads it as data, with no folder to resolve a relative import against.
+  Old relative imports are migrated on the next install. To test Waybar without touching
+  the user's screen, run a throwaway `waybar -c … -s …` whose only bar has
+  `"output": "NO-SUCH-OUTPUT-1"`: it still loads the config and CSS.
 - Catalog: `https://raw.githubusercontent.com/omacom/omarchy-plugin-marketplace/main/site/catalog.json`.
   Omarchy pin: `omacom/omarchy` `quattro@b83d3df0840504299d3099ebf391eb8110527edd` (bumped from
   `8675600` on 2026-10-11 for the Qt 6.12 `Color` fix; our 3 patches applied unchanged).

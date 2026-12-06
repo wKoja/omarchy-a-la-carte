@@ -52,3 +52,31 @@ def test_check_options_allows_everything(tmp_path):
     d = make(tmp_path, Settings())
     d.check_options(InstallOptions(placement=Placement("after", "clock"), bar="DP-2", no_place=True))
     d.preflight()
+
+
+def with_config(tmp_path, settings, config):
+    d = make(tmp_path, settings)
+    (d.paths.waybar / "config").write_text(config)
+    return d
+
+
+def test_geometry_follows_a_bottom_waybar(tmp_path):
+    cfg = '// bottom bar\n{"position": "bottom", "height": 32, "modules-right": [],}\n'
+    assert with_config(tmp_path, Settings(), cfg).geometry(live=True) == Geometry("bottom", 32)
+    assert with_config(tmp_path, Settings(waybar_height=32), cfg).geometry(live=False) == Geometry("bottom", 32)
+
+
+def test_geometry_uses_the_first_bars_position(tmp_path):
+    cfg = '[{"position": "bottom", "modules-right": []}, {"position": "top", "modules-right": []}]'
+    assert with_config(tmp_path, Settings(waybar_height=30), cfg).geometry(live=False).position == "bottom"
+
+
+def test_geometry_of_a_vertical_waybar_warns_and_uses_top(tmp_path):
+    d = with_config(tmp_path, Settings(waybar_height=40), '{"position": "left", "modules-left": []}')
+    assert d.geometry(live=True) == Geometry("top", 40)
+    assert "vertical" in d.out.getvalue()
+
+
+def test_geometry_without_a_readable_config_is_top(tmp_path):
+    d = with_config(tmp_path, Settings(waybar_height=40), "{ not json")
+    assert d.geometry(live=False) == Geometry("top", 40)

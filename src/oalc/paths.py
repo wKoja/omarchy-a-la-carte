@@ -18,6 +18,9 @@ class Paths:
     runtime: Path
     waybar: Path
     xdg_config: Path | None = None  # None: config's parent
+    # Where Waybar looks for its config and style, in its order (Config::CONFIG_DIRS);
+    # empty: just `waybar`. /etc/xdg/waybar is left out: oalc doesn't edit system files.
+    waybar_dirs: tuple[Path, ...] = ()
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Paths":
@@ -34,6 +37,9 @@ class Paths:
             return Path(env[var]) if env.get(var) else default
 
         runtime_base = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+        waybar_dirs = [base("XDG_CONFIG_HOME", ".config") / "waybar", home / ".config/waybar", home / "waybar"]
+        if env.get("WAYBAR_CONFIG_DIR"):
+            waybar_dirs.insert(0, Path(env["WAYBAR_CONFIG_DIR"]))
         return cls(
             config=override("OALC_CONFIG_DIR", base("XDG_CONFIG_HOME", ".config") / APP),
             state=override("OALC_STATE_DIR", base("XDG_STATE_HOME", ".local/state") / APP),
@@ -42,6 +48,7 @@ class Paths:
             runtime=Path(env["OALC_RUNTIME_DIR"]) if env.get("OALC_RUNTIME_DIR") else runtime_base / APP,
             waybar=base("XDG_CONFIG_HOME", ".config") / "waybar",
             xdg_config=base("XDG_CONFIG_HOME", ".config"),
+            waybar_dirs=tuple(dict.fromkeys(waybar_dirs)),
         )
 
     @property

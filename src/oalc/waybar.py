@@ -6,7 +6,7 @@ import shutil
 import signal
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -17,8 +17,14 @@ from oalc.jsonspan import JsonSpanError, Span
 from oalc.paths import Paths
 
 MODULE_LISTS = ("modules-left", "modules-center", "modules-right")
-CONFIG_NAMES = ("config.jsonc", "config")
-CSS_IMPORT = '@import "oalc.css";\n'
+CONFIG_NAMES = ("config", "config.jsonc")  # Waybar's order (Config::load)
+# Waybar loads style-dark.css / style-light.css instead of style.css when the desktop
+# reports a dark or light appearance (Client::getStyle).
+STYLE_NAMES = ("style.css", "style-dark.css", "style-light.css")
+# What oalc wrote before its import became absolute. A relative import breaks Waybar's
+# style (and Waybar with it) when the style sheet isn't next to oalc.css, or when Waybar
+# loads it as data because it has #rrggbbaa colours.
+OLD_CSS_IMPORT = '@import "oalc.css";'
 OALC_CSS = """/* Managed by oalc; rewritten on every install. Every oalc module carries the
    `oalc` class. Override this in your own style.css to match your theme, e.g.
    #custom-oalc-weather-radar or .oalc { padding: 2px 12px; border: ...; }. */
@@ -121,19 +127,59 @@ def _add_include(text: str, bar: Span, path: str) -> str:
     raise ManualEdit(f'"include" has an unexpected type; add {quoted} to it by hand')
 
 
-def _on_output(bar: Span, output: str | None) -> bool:
-    value = bar.value.get("output")
-    return output is None or value == output or (isinstance(value, list) and output in value)
+def on_output(bar: dict, name: str | None, env: Mapping[str, str] = os.environ) -> bool:
+    """Whether Waybar shows this bar on output `name` (None: any output).
+
+    Mirrors Waybar's isValidOutput: no "output" shows the bar everywhere; "!X" excludes
+    X; "*" in a list matches any output; "$VAR" names an environment variable.
+    """
+    if name is None:
+        return True
+
+    def matches(output: str) -> bool:
+        if output.startswith("$") and output[1:] in env:
+            return env[output[1:]] == name
+        return output == name
+
+    output = bar.get("output")
+    if isinstance(output, list):
+        for item in output:
+            if not isinstance(item, str):
+                continue
+            if item.startswith("!"):
+                if matches(item[1:]):
+                    return False
+                continue
+            if matches(item) or item.startswith("*"):
+                return True
+        return False
+    if isinstance(output, str) and output:
+        return not matches(output[1:]) if output.startswith("!") else matches(output)
+    return True
+
+
+def _shown_lists(bar: Span) -> list[Span]:
+    """The bar's modules lists, then the "modules" of every group they show (nested too)."""
+    lists = [bar.members[key] for key in MODULE_LISTS
+             if key in bar.members and isinstance(bar.members[key].value, list)]
+    seen: set[str] = set()
+    for modules in lists:  # grows as groups are found
+        for name in modules.value:
+            group = bar.members.get(name) if isinstance(name, str) and name.startswith("group/") else None
+            if name in seen or group is None or not isinstance(group.value, dict):
+                continue
+            seen.add(name)
+            inner = group.members.get("modules")
+            if inner is not None and isinstance(inner.value, list):
+                lists.append(inner)
+    return lists
 
 
 def _find(text: str, module: str, output: str | None) -> tuple[Span, int] | None:
     for bar in bars(text):
-        if not _on_output(bar, output):
+        if not on_output(bar.value, output):
             continue
-        for key in MODULE_LISTS:
-            modules = bar.members.get(key)
-            if modules is None or not isinstance(modules.value, list):
-                continue
+        for modules in _shown_lists(bar):
             for index, item in enumerate(modules.items):
                 if item.value == module:
                     return modules, index
@@ -190,11 +236,15 @@ def append_to_section(text: str, module: str, section: str, bar: str | None = No
     offsets stay valid. Idempotent.
     """
     quoted = json.dumps(module)
+    found = False
     for span in reversed(bars(text)):
-        if bar is not None and not _on_output(span, bar):
+        if bar is not None and not on_output(span.value, bar):
             continue
         target = _target_list(span, section)
-        if target is None or module in target.value:
+        if target is None:
+            continue
+        found = True
+        if module in target.value:
             continue
         items = target.items
         if len(items) >= 2:  # before the last item, left separator (byte-exact removal)
@@ -206,6 +256,12 @@ def append_to_section(text: str, module: str, section: str, bar: str | None = No
         else:  # empty list
             at = target.start + 1
             text = text[:at] + quoted + text[at:]
+    if not found:
+        where = f" on output {bar}" if bar else ""
+        raise WaybarError(
+            f"no bar{where} in the config has a modules list to put \"{module}\" in "
+            "(if your modules lists are in an included file, add it there)"
+        )
     return text
 
 
@@ -213,7 +269,7 @@ def remove_everywhere(text: str, module: str, bar: str | None = None) -> str:
     """Remove `module` from every modules list of every bar. Byte-exact when nothing else changed."""
     cuts: list[tuple[int, int]] = []
     for span in bars(text):
-        if bar is not None and not _on_output(span, bar):
+        if bar is not None and not on_output(span.value, bar):
             continue
         for key in MODULE_LISTS:
             modules = span.members.get(key)
@@ -291,18 +347,34 @@ class Waybar:
                     return arg.split("=", 1)[1]
         return None
 
+    def _dirs(self) -> tuple[Path, ...]:
+        return self.paths.waybar_dirs or (self.paths.waybar,)
+
     def config_file(self) -> Path:
         if value := self._option("-c", "--config"):
             return Path(value).expanduser()
-        for name in CONFIG_NAMES:
-            if (self.paths.waybar / name).exists():
-                return self.paths.waybar / name
-        raise WaybarError(f"no Waybar config found in {self.paths.waybar}")
+        for directory in self._dirs():
+            for name in CONFIG_NAMES:
+                if (directory / name).is_file():
+                    return directory / name
+        raise WaybarError(
+            f"no Waybar config in {', '.join(map(str, self._dirs()))}; if Waybar runs on its default "
+            f"(/etc/xdg/waybar/config.jsonc), copy that to {self.paths.waybar}/ first"
+        )
 
-    def style_file(self) -> Path:
+    def style_files(self) -> list[Path]:
+        """Every style sheet the running Waybar may load."""
         if value := self._option("-s", "--style"):
-            return Path(value).expanduser()
-        return self.paths.waybar / "style.css"
+            return [Path(value).expanduser()]
+        found = []
+        for name in STYLE_NAMES:
+            found += [d / name for d in self._dirs() if (d / name).is_file()][:1]
+        return found
+
+    @property
+    def css_import(self) -> str:
+        path = str(self.oalc_css).replace("\\", "\\\\").replace('"', '\\"')
+        return f'@import "{path}";'
 
     # oalc.json
 
@@ -369,7 +441,7 @@ class Waybar:
         return (
             f"oalc can't edit {config}: {reason}.\n"
             f'  Add "include": ["{self.oalc_json}"] to each bar in it,\n'
-            f'  add @import "oalc.css"; at the top of {self.style_file()},\n'
+            f"  add {self.css_import} at the top of your Waybar style sheet,\n"
             f'  and put "{name}" in a modules list.'
         )
 
@@ -397,12 +469,17 @@ class Waybar:
             except WaybarError as exc:
                 self.say(f"{exc}; add \"{name}\" to a modules list in {config} by hand")
         self.edit(config, new)
-        style = self.style_file()
-        if style.exists():
-            if CSS_IMPORT.strip() not in style.read_text():
-                self.edit(style, CSS_IMPORT + style.read_text())
-        else:
-            self.say(f'no {style}: add @import "oalc.css"; to your Waybar style sheet to get oalc\'s styles')
+        styles = [style for style in self.style_files() if style.is_file()]
+        for style in styles:
+            css = style.read_text()
+            if self.css_import in css:
+                continue
+            if OLD_CSS_IMPORT in css:
+                self.edit(style, css.replace(OLD_CSS_IMPORT, self.css_import, 1))
+            else:
+                self.edit(style, f"{self.css_import}\n{css}")
+        if not styles:
+            self.say(f"no Waybar style sheet found: add {self.css_import} to yours to get oalc's styles")
         return placed
 
     def remove(self, name: str, placement: Placement | None) -> None:
@@ -472,7 +549,15 @@ class Waybar:
         self.spawn(argv, env=env, cwd=cwd, start_new_session=True,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # height
+    # position and height
+
+    def detect_position(self) -> str:
+        """The first bar's "position" (Waybar's default is top); top when unreadable."""
+        try:
+            first = bars(self.config_file().read_text())[0].value.get("position")
+        except (WaybarError, JsonSpanError, OSError, IndexError):
+            return "top"
+        return first if first in ("top", "bottom", "left", "right") else "top"
 
     def detect_height(self) -> int:
         """The rendered height of the horizontal Waybar, else the config's, else 30."""

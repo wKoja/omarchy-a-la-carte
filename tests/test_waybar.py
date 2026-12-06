@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from oalc.jsonspan import parse
 from oalc.paths import Paths
 from oalc.waybar import (
     ManualEdit,
@@ -17,6 +18,7 @@ from oalc.waybar import (
     add_include,
     append_to_section,
     module_name,
+    on_output,
     pixel_module,
     place,
     remove_everywhere,
@@ -148,7 +150,7 @@ def test_add_edits_config_and_css_with_backups(env):
     assert bars[0]["modules-right"] == ["custom/weather", "custom/oalc-radar", "clock", "tray"]
     assert bars[0]["include"] == [str(env.paths.waybar / "oalc.json")]
     assert (env.paths.waybar / "config.oalc-20260918-200000").read_text() == CONFIG
-    assert (env.paths.waybar / "style.css").read_text() == '@import "oalc.css";\n' + STYLE
+    assert (env.paths.waybar / "style.css").read_text() == f'@import "{env.paths.waybar / "oalc.css"}";\n' + STYLE
     assert json.loads((env.paths.waybar / "oalc.json").read_text()) == {"custom/oalc-radar": {"exec": "x"}}
     css = (env.paths.waybar / "oalc.css").read_text()
     assert ".oalc-down" in css
@@ -164,7 +166,7 @@ def test_second_edit_in_the_same_second_keeps_the_first_backup(env):
 
 
 def test_unparseable_config_needs_a_manual_edit(env):
-    (env.paths.waybar / "config").write_text("// comment\n" + CONFIG)
+    (env.paths.waybar / "config").write_text(CONFIG.replace('"output"', "'output'"))
     with pytest.raises(ManualEdit, match="custom/oalc-radar"):
         env.wb.add("custom/oalc-radar", {"exec": "x"}, None)
     assert "custom/oalc-radar" in json.loads((env.paths.waybar / "oalc.json").read_text())
@@ -203,7 +205,7 @@ def test_remove_append_strips_from_all_bars(env):
 def test_config_file_from_running_waybar(env):
     fake_waybar(env.proc, 42, argv=("waybar", "-c", "/x/cfg.jsonc", "--style=/x/s.css"))
     assert str(env.wb.config_file()) == "/x/cfg.jsonc"
-    assert str(env.wb.style_file()) == "/x/s.css"
+    assert [str(s) for s in env.wb.style_files()] == ["/x/s.css"]
 
 
 def test_reload_signals_every_waybar(env):
@@ -293,8 +295,25 @@ def test_append_to_empty_list():
 
 
 def test_bar_with_no_modules_lists_is_skipped():
-    cfg = '{\n  "output": "DP-2"\n}\n'
-    assert append_to_section(cfg, "custom/oalc-x", "right") == cfg
+    cfg = '[\n  {"output": "DP-2"},\n  {"output": "HDMI-A-1", "modules-right": ["clock"]}\n]\n'
+    bars = json.loads(append_to_section(cfg, "custom/oalc-x", "right"))
+    assert "modules-right" not in bars[0]
+    assert bars[1]["modules-right"] == ["custom/oalc-x", "clock"]
+
+
+@pytest.mark.parametrize("cfg,bar", [
+    ('{\n  "include": ["~/.config/waybar/layout.json"],\n  "height": 30\n}\n', None),  # lists live in an include
+    ('{\n  "output": "DP-2",\n  "modules-right": ["clock"]\n}\n', "HDMI-A-1"),     # no bar on that output
+])
+def test_append_that_places_nothing_is_an_error(cfg, bar):
+    with pytest.raises(WaybarError, match="custom/oalc-x"):
+        append_to_section(cfg, "custom/oalc-x", "right", bar)
+
+
+def test_add_reports_a_default_placement_that_found_no_list(env):
+    (env.paths.waybar / "config").write_text('{\n  "include": ["~/.config/waybar/layout.json"]\n}\n')
+    assert env.wb.add("custom/oalc-x", {}, Placement("append", section="right")) is False
+    assert "included file" in env.out.getvalue()
 
 
 @pytest.mark.parametrize("cfg,section", [(OBJ, "right"), (OBJ, "left"), (ARR, "right")])
@@ -330,3 +349,178 @@ def test_append_lands_before_last_not_at_edge():
     assert right == ["a", "b", "clock", "custom/oalc-x", "tray"]
     assert right[-1] != "custom/oalc-x"  # never the edge
     assert remove_everywhere(out, "custom/oalc-x") == cfg  # still byte-exact
+
+
+# Waybar's own default config style: comments, a commented-out module, trailing commas.
+JSONC = """// -*- mode: jsonc -*-
+{
+    // "position": "bottom",
+    "height": 30, // bar height
+    "modules-center": ["clock"],
+    "modules-right": [
+        "network", // wifi
+        // "battery",
+        "pulseaudio",
+        "tray",
+    ],
+}
+"""
+
+
+@pytest.mark.parametrize("placement", [
+    Placement("after", "network"), Placement("before", "tray"), Placement("replace", "pulseaudio"),
+    Placement("after", "tray"), Placement("append", section="right"),
+])
+def test_jsonc_config_is_edited_in_place(env, placement):
+    config = env.paths.waybar / "config"
+    config.write_text(JSONC)
+    assert env.wb.add("cffi/oalc-cat", {"id": "x"}, placement) is True
+    edited = config.read_text()
+    for comment in ("// -*- mode: jsonc -*-", '// "position": "bottom",', "// bar height", "// wifi", '// "battery",'):
+        assert comment in edited
+    assert "cffi/oalc-cat" in parse(edited).value["modules-right"]
+    env.wb.remove("cffi/oalc-cat", placement)
+    assert config.read_text() == add_include(JSONC, str(env.paths.waybar / "oalc.json"))
+
+
+# --bar follows Waybar's own output matching (isValidOutput in its config.cpp).
+@pytest.mark.parametrize("output,name,shown", [
+    (None, "DP-1", True),                       # no "output": the bar is on every monitor
+    ("", "DP-1", True),
+    ("DP-1", "DP-1", True), ("DP-1", "HDMI-A-1", False),
+    ("!eDP-1", "DP-1", True), ("!eDP-1", "eDP-1", False),
+    (["DP-1", "HDMI-A-1"], "HDMI-A-1", True), (["DP-1"], "HDMI-A-1", False),
+    (["!eDP-1", "*"], "DP-1", True), (["!eDP-1", "*"], "eDP-1", False),
+    ("$MAIN_OUTPUT", "DP-1", True), ("$MAIN_OUTPUT", "HDMI-A-1", False),
+])
+def test_on_output_matches_like_waybar(monkeypatch, output, name, shown):
+    monkeypatch.setenv("MAIN_OUTPUT", "DP-1")
+    bar = {} if output is None else {"output": output}
+    assert on_output(bar, name) is shown
+
+
+NO_OUTPUT = '{\n  "modules-center": ["clock"],\n  "modules-right": ["network", "tray"]\n}\n'
+
+
+def test_bar_flag_finds_a_bar_that_shows_on_every_monitor():
+    placed = append_to_section(NO_OUTPUT, "custom/oalc-x", "right", bar="DP-1")
+    assert json.loads(placed)["modules-right"] == ["network", "custom/oalc-x", "tray"]
+    after = place(NO_OUTPUT, "custom/oalc-x", Placement("after", "clock", bar="DP-1"))
+    assert json.loads(after)["modules-center"] == ["clock", "custom/oalc-x"]
+
+
+def test_bar_flag_skips_a_bar_that_excludes_the_monitor():
+    cfg = '[\n  {"output": "!eDP-1", "modules-right": ["clock"]},\n  {"output": "eDP-1", "modules-right": ["clock"]}\n]\n'
+    placed = json.loads(place(cfg, "custom/oalc-x", Placement("after", "clock", bar="eDP-1")))
+    assert placed[0]["modules-right"] == ["clock"]
+    assert placed[1]["modules-right"] == ["clock", "custom/oalc-x"]
+
+
+# Modules inside a group ("group/<name>": {"modules": [...]}), as in Omarchy 3's own config.
+GROUPS = """{
+    "modules-center": ["clock"],
+    "modules-right": ["group/tray-expander", "network", "group/hardware"],
+    "group/tray-expander": {"orientation": "inherit", "modules": ["custom/expand-icon", "tray"]},
+    "group/hardware": {"modules": ["cpu", "group/sensors"]},
+    "group/sensors": {"modules": ["temperature", "memory"]},
+    "group/unused": {"modules": ["battery"]}
+}
+"""
+
+
+@pytest.mark.parametrize("placement,group,expected", [
+    (Placement("after", "tray"), "group/tray-expander", ["custom/expand-icon", "tray", "cffi/oalc-cat"]),
+    (Placement("before", "cpu"), "group/hardware", ["cffi/oalc-cat", "cpu", "group/sensors"]),
+    (Placement("replace", "memory"), "group/sensors", ["temperature", "cffi/oalc-cat"]),
+])
+def test_anchor_inside_a_group(placement, group, expected):
+    placed = place(GROUPS, "cffi/oalc-cat", placement)
+    assert json.loads(placed)[group]["modules"] == expected
+    assert unplace(placed, "cffi/oalc-cat", placement) == GROUPS
+
+
+def test_a_group_no_bar_shows_is_not_an_anchor():
+    with pytest.raises(WaybarError, match="battery"):
+        place(GROUPS, "cffi/oalc-cat", Placement("after", "battery"))
+
+
+def test_a_top_level_list_wins_over_a_group():
+    cfg = '{"modules-right": ["group/g", "clock"], "group/g": {"modules": ["clock"]}}'
+    assert json.loads(place(cfg, "x", Placement("after", "clock")))["modules-right"] == ["group/g", "clock", "x"]
+
+
+# Finding the files the way Waybar does (Config::findConfigPath, Client::getStyle).
+def waybar_for(tmp_path, **env):
+    env = {"HOME": str(tmp_path / "home"), "OALC_RUNTIME_DIR": str(tmp_path / "rt"), **env}
+    (tmp_path / "proc").mkdir(exist_ok=True)
+    return Waybar(Paths.from_env(env), io.StringIO(), proc=tmp_path / "proc",
+                  now=lambda: datetime(2026, 12, 6, 12, 0, 0))
+
+
+def write(path, text="{}\n"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_config_lookup_prefers_config_over_config_jsonc(tmp_path):
+    wb = waybar_for(tmp_path)
+    jsonc = write(tmp_path / "home/.config/waybar/config.jsonc")
+    assert wb.config_file() == jsonc
+    plain = write(tmp_path / "home/.config/waybar/config")
+    assert wb.config_file() == plain
+
+
+def test_config_lookup_follows_waybars_directories(tmp_path):
+    home_waybar = write(tmp_path / "home/waybar/config")
+    assert waybar_for(tmp_path, XDG_CONFIG_HOME=str(tmp_path / "xdg")).config_file() == home_waybar
+    xdg = write(tmp_path / "xdg/waybar/config.jsonc")
+    assert waybar_for(tmp_path, XDG_CONFIG_HOME=str(tmp_path / "xdg")).config_file() == xdg
+    env_dir = write(tmp_path / "custom/config")
+    wb = waybar_for(tmp_path, XDG_CONFIG_HOME=str(tmp_path / "xdg"), WAYBAR_CONFIG_DIR=str(tmp_path / "custom"))
+    assert wb.config_file() == env_dir
+
+
+def test_no_user_config_says_to_copy_the_default(tmp_path):
+    with pytest.raises(WaybarError, match="/etc/xdg/waybar"):
+        waybar_for(tmp_path).config_file()
+
+
+def css_line(wb):
+    return f'@import "{wb.oalc_css}";\n'
+
+
+def test_css_import_is_absolute_so_a_style_elsewhere_still_finds_it(tmp_path):
+    wb = waybar_for(tmp_path)
+    write(tmp_path / "home/.config/waybar/config", '{"modules-right": ["clock"]}\n')
+    style = write(tmp_path / "dotfiles/waybar.css", "* { color: #1e1e2ecc; }\n")
+    fake_waybar(tmp_path / "proc", 7, argv=("waybar", "-s", str(style)))
+    wb.add("custom/oalc-x", {}, Placement("append", section="right"))
+    assert style.read_text() == css_line(wb) + "* { color: #1e1e2ecc; }\n"
+    assert wb.oalc_css.is_file()
+
+
+def test_an_old_relative_css_import_is_made_absolute(tmp_path):
+    wb = waybar_for(tmp_path)
+    write(tmp_path / "home/.config/waybar/config", '{"modules-right": ["clock"]}\n')
+    style = write(tmp_path / "home/.config/waybar/style.css", '@import "oalc.css";\n* {}\n')
+    wb.add("custom/oalc-x", {}, Placement("append", section="right"))
+    assert style.read_text() == css_line(wb) + "* {}\n"
+    wb.add("custom/oalc-y", {}, Placement("append", section="right"))
+    assert style.read_text().count("@import") == 1
+
+
+def test_css_import_goes_into_every_style_waybar_may_load(tmp_path):
+    wb = waybar_for(tmp_path)
+    write(tmp_path / "home/.config/waybar/config", '{"modules-right": ["clock"]}\n')
+    styles = [write(tmp_path / f"home/.config/waybar/{n}", "* {}\n") for n in ("style.css", "style-dark.css")]
+    wb.add("custom/oalc-x", {}, Placement("append", section="right"))
+    assert [s.read_text() for s in styles] == [css_line(wb) + "* {}\n"] * 2
+
+
+def test_a_style_flag_naming_a_missing_file_is_not_fatal(tmp_path):
+    wb = waybar_for(tmp_path)
+    write(tmp_path / "home/.config/waybar/config", '{"modules-right": ["clock"]}\n')
+    fake_waybar(tmp_path / "proc", 7, argv=("waybar", "-s", str(tmp_path / "gone.css")))
+    assert wb.add("custom/oalc-x", {}, Placement("append", section="right")) is True
+    assert "no Waybar style sheet found" in wb.out.getvalue()

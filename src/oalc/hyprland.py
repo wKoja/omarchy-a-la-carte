@@ -38,7 +38,13 @@ class HyprlandDesktop:
             self.settings.waybar_height = self.waybar.detect_height()
             self.settings.save(self.paths.settings_file)
             self.say(f"Waybar height: {self.settings.waybar_height}px (saved as [waybar] height in {self.paths.settings_file})")
-        return Geometry("top", self.settings.waybar_height)
+        # The hidden bar sits on the same edge as Waybar, so plugin panels open next to it.
+        position = self.waybar.detect_position()
+        if position in ("left", "right"):
+            self.say(f"Waybar is vertical (position {position}); oalc supports horizontal bars only, "
+                     "so plugin panels open as if it were at the top")
+            position = "top"
+        return Geometry(position, self.settings.waybar_height)
 
     def place(self, plugin_id: str, route: str, scale: int, section: str, opts: "InstallOptions", record: dict) -> None:
         old = record.get("module")

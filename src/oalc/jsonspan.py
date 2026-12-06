@@ -1,5 +1,9 @@
 """Parse JSON while keeping each value's position in the text, so oalc can edit
-a user's hand-formatted file with small splices instead of re-serializing it."""
+a user's hand-formatted file with small splices instead of re-serializing it.
+
+It reads what Waybar reads (jsoncpp's defaults): `//` and `/* */` comments, trailing
+commas in arrays and objects, and a leading byte-order mark. Comments sit between
+values, so splices next to a value leave them alone."""
 
 import json
 import re
@@ -26,6 +30,8 @@ class Span:
 
 def parse(text: str) -> Span:
     parser = _Parser(text)
+    if text.startswith("\ufeff"):
+        parser.pos = 1
     span = parser.value()
     parser.skip_ws()
     if parser.pos != len(text):
@@ -39,8 +45,21 @@ class _Parser:
         self.pos = 0
 
     def skip_ws(self) -> None:
-        while self.pos < len(self.text) and self.text[self.pos] in WHITESPACE:
-            self.pos += 1
+        """Skip whitespace and comments."""
+        text = self.text
+        while self.pos < len(text):
+            if text[self.pos] in WHITESPACE:
+                self.pos += 1
+            elif text.startswith("//", self.pos):
+                end = text.find("\n", self.pos)
+                self.pos = len(text) if end < 0 else end + 1
+            elif text.startswith("/*", self.pos):
+                end = text.find("*/", self.pos + 2)
+                if end < 0:
+                    raise JsonSpanError(f"unterminated comment at offset {self.pos}")
+                self.pos = end + 2
+            else:
+                return
 
     def expect(self, char: str) -> None:
         self.skip_ws()
@@ -99,7 +118,9 @@ class _Parser:
             self.skip_ws()
             if self.text.startswith(",", self.pos):
                 self.pos += 1
-                continue
+                self.skip_ws()
+                if not self.text.startswith("}", self.pos):  # a trailing comma ends the object
+                    continue
             self.expect("}")
             span.end = self.pos
             return span
@@ -119,7 +140,9 @@ class _Parser:
             self.skip_ws()
             if self.text.startswith(",", self.pos):
                 self.pos += 1
-                continue
+                self.skip_ws()
+                if not self.text.startswith("]", self.pos):  # a trailing comma ends the array
+                    continue
             self.expect("]")
             span.end = self.pos
             return span
