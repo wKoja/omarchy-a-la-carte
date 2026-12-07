@@ -5,13 +5,13 @@ oalc places a widget once; if the user drags it elsewhere, reinstalling keeps
 it there and removing finds it wherever it is.
 """
 import json
-import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
+from oalc import backup
 from oalc.desktop import Geometry
 from oalc.installer import InstallError, InstallOptions
 from oalc.paths import Paths
@@ -140,10 +140,6 @@ class PlasmaDesktop:
         path = self.paths.plasma_appletsrc
         if self.backed_up or not path.is_file():
             return
-        stamp = f"{path.name}.oalc-{self.now():%Y%m%d-%H%M%S}"
-        backup, n = path.with_name(stamp), 2
-        while backup.exists():
-            backup, n = path.with_name(f"{stamp}-{n}"), n + 1
-        shutil.copy2(path, backup)
+        saved = backup.write(path, self.now())
         self.backed_up = True
-        self.say(f"backed up {path} to {backup}")
+        self.say(f"backed up {path} to {saved}")

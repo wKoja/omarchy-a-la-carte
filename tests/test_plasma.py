@@ -207,6 +207,17 @@ def test_backup_once_per_run(d):
     assert f"backed up {d.paths.plasma_appletsrc}" in d.out.getvalue()
 
 
+def test_backup_never_writes_through_a_link_planted_at_its_name(d, tmp_path):
+    d.paths.plasma_appletsrc.parent.mkdir(parents=True)
+    d.paths.plasma_appletsrc.write_text("[x]\n")
+    target = tmp_path / "home" / ".zshenv"
+    (d.paths.plasma_appletsrc.parent / "plasma-org.kde.plasma.desktop-appletsrc.oalc-20261205-120000").symlink_to(target)
+    d.place("a.one", "text", 1, "right", InstallOptions(), {})
+    assert not target.exists()
+    second = d.paths.plasma_appletsrc.parent / "plasma-org.kde.plasma.desktop-appletsrc.oalc-20261205-120000-2"
+    assert second.read_text() == "[x]\n"
+
+
 def test_place_with_plasmashell_down_changes_nothing(d):
     d.paths.plasma_appletsrc.parent.mkdir(parents=True)
     d.paths.plasma_appletsrc.write_text("[x]\n")

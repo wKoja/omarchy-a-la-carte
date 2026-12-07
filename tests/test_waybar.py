@@ -1,5 +1,7 @@
+import dataclasses
 import io
 import json
+import os
 import shutil
 import signal
 import subprocess
@@ -206,6 +208,24 @@ def test_config_file_from_running_waybar(env):
     fake_waybar(env.proc, 42, argv=("waybar", "-c", "/x/cfg.jsonc", "--style=/x/s.css"))
     assert str(env.wb.config_file()) == "/x/cfg.jsonc"
     assert [str(s) for s in env.wb.style_files()] == ["/x/s.css"]
+
+
+def test_a_waybar_run_by_another_user_is_ignored(env):
+    # /proc shows every user's processes: another account's "waybar" must not pick the files oalc edits.
+    fake_waybar(env.proc, 42, argv=("waybar", "-c", "/tmp/m/cfg.jsonc", "-s", "/tmp/m/style.css"))
+    wb = dataclasses.replace(env.wb, uid=os.getuid() + 1)
+    assert wb.config_file() == env.paths.waybar / "config"
+    assert wb.style_files() == [env.paths.waybar / "style.css"]
+    wb.reload()
+    assert env.kills == []
+
+
+def test_a_backup_never_writes_through_a_link_planted_at_its_name(env, tmp_path):
+    target = tmp_path / "home" / ".zshenv"
+    (env.paths.waybar / "config.oalc-20260918-200000").symlink_to(target)
+    env.wb.add("custom/oalc-radar", {}, Placement("after", "clock"))
+    assert not target.exists()
+    assert (env.paths.waybar / "config.oalc-20260918-200000-2").read_text() == CONFIG
 
 
 def test_reload_signals_every_waybar(env):

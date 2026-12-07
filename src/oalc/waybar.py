@@ -2,17 +2,16 @@ import difflib
 import json
 import os
 import shlex
-import shutil
 import signal
 import subprocess
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from oalc import jsonspan
+from oalc import backup, jsonspan
 from oalc.jsonspan import JsonSpanError, Span
 from oalc.paths import Paths
 
@@ -304,6 +303,7 @@ class Waybar:
     proc: Path = Path("/proc")
     now: Callable[[], datetime] = datetime.now
     sleep: Callable[[float], None] = time.sleep
+    uid: int = field(default_factory=os.getuid)
 
     @property
     def oalc_json(self) -> Path:
@@ -319,12 +319,14 @@ class Waybar:
     # running processes
 
     def pids(self) -> list[int]:
+        """The user's own running Waybars. /proc lists every user's processes, and another
+        account's "waybar" (any program can take that name) must not choose what oalc edits."""
         pids = []
         for entry in self.proc.iterdir():
             if not entry.name.isdigit():
                 continue
             try:
-                if (entry / "comm").read_text().strip() == "waybar":
+                if entry.stat().st_uid == self.uid and (entry / "comm").read_text().strip() == "waybar":
                     pids.append(int(entry.name))
             except OSError:
                 continue
@@ -428,14 +430,10 @@ class Waybar:
         old = path.read_text()
         if new == old:
             return
-        stamp = f"{path.name}.oalc-{self.now():%Y%m%d-%H%M%S}"
-        backup, n = path.with_name(stamp), 2
-        while backup.exists():
-            backup, n = path.with_name(f"{stamp}-{n}"), n + 1
-        shutil.copy2(path, backup)
+        saved = backup.write(path, self.now())
         path.write_text(new)
-        self.say(f"edited {path} (backup: {backup})")
-        self.out.writelines(difflib.unified_diff(old.splitlines(True), new.splitlines(True), str(backup), str(path)))
+        self.say(f"edited {path} (backup: {saved})")
+        self.out.writelines(difflib.unified_diff(old.splitlines(True), new.splitlines(True), str(saved), str(path)))
 
     def _manual(self, config: Path, name: str, reason: str) -> str:
         return (
