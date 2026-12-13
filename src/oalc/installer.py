@@ -1,4 +1,6 @@
+import difflib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +27,8 @@ GRADE_TEXT = {
     "red": "calls Omarchy commands oalc can't provide",
 }
 PLASMA_HYPRLAND_TEXT = "uses Hyprland APIs; parts may not work on Plasma"
+WORD_RE = re.compile(r"[a-z0-9]+")
+TYPO_CUTOFF = 0.8  # difflib ratio: "calender" vs "calendar" is 0.875, "cat" vs "car" 0.67
 WARNING = (
     "Plugins are unsandboxed code that runs with your permissions. oalc installs exactly\n"
     "the commit shown above and never runs a plugin's install scripts."
@@ -83,6 +87,43 @@ def load_installed(path: Path) -> dict:
 def save_installed(path: Path, installed: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(installed, indent=2) + "\n")
+
+
+@dataclass(frozen=True)
+class Installed:
+    """An installed plugin, as `oalc remove` searches it."""
+
+    id: str
+    name: str
+    description: str
+
+
+def search_installed(plugins: list[Installed], query: str) -> list[Installed]:
+    """The plugins with every word of query in their id, name or description,
+    id/name matches first. When none has, a word may be a typo of one of theirs."""
+    words = query.lower().split()
+    for found in (_contains, _resembles):
+        hits = [(rank, p) for p in plugins if (rank := _rank(p, words, found)) is not None]
+        if hits:
+            return [p for _, p in sorted(hits, key=lambda hit: (hit[0], hit[1].id))]
+    return []
+
+
+def _rank(plugin: Installed, words: list[str], found: Callable[[str, str], bool]) -> int | None:
+    title = f"{plugin.id} {plugin.name}".lower()
+    text = f"{title} {plugin.description.lower()}"
+    if not all(found(word, text) for word in words):
+        return None
+    return 0 if all(found(word, title) for word in words) else 1
+
+
+def _contains(word: str, text: str) -> bool:
+    return word in text
+
+
+def _resembles(word: str, text: str) -> bool:
+    parts, words = WORD_RE.findall(word), WORD_RE.findall(text)
+    return bool(parts) and all(difflib.get_close_matches(part, words, n=1, cutoff=TYPO_CUTOFF) for part in parts)
 
 
 @dataclass
@@ -235,6 +276,22 @@ class Installer:
         if self.host.active():
             self.host.restart()
         self.say(self.style.removed(plugin_id))
+
+    def removable(self) -> list[Installed]:
+        """Every plugin `remove` takes: recorded, or left in the plugins directory."""
+        ids = set(load_installed(self.paths.installed_file))
+        if self.paths.plugins_dir.is_dir():
+            ids.update(d.name for d in self.paths.plugins_dir.iterdir() if d.is_dir())
+        return [self._installed(plugin_id) for plugin_id in sorted(ids) if is_plugin_id(plugin_id)]
+
+    def _installed(self, plugin_id: str) -> Installed:
+        try:
+            manifest = json.loads((self.paths.plugins_dir / plugin_id / "manifest.json").read_text())
+        except (OSError, ValueError):
+            manifest = None
+        if not isinstance(manifest, dict):
+            manifest = {}
+        return Installed(plugin_id, str(manifest.get("name") or plugin_id), str(manifest.get("description") or ""))
 
     # --- list / update ----------------------------------------------------------
 

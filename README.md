@@ -43,6 +43,7 @@ oalc install <id> --newer                          # the newer commit the market
 oalc list
 oalc update [<id>]                                 # shows the diff before updating
 oalc remove <id>                                   # undoes the Waybar edits exactly
+oalc remove clock                                  # or search what's installed: asks first, -y skips
 oalc open <id>                                     # summon a panel/overlay (for keybinds)
 oalc host start|stop|restart|status
 ```

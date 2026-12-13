@@ -480,3 +480,57 @@ def test_install_refuses_plasma_record_on_hyprland(world):
     with pytest.raises(InstallError, match="installed under KDE Plasma; run oalc remove there first"):
         world.installer.install_plugin(entry(repo, sha), InstallOptions(yes=True))
     assert not (world.paths.waybar / "oalc.json").exists()
+
+
+from oalc.installer import Installed, search_installed
+
+
+def test_removable_lists_installed_plugins_with_their_purpose(world):
+    p = world.paths
+    (p.plugins_dir / "acme.weather").mkdir(parents=True)
+    (p.plugins_dir / "acme.weather" / "manifest.json").write_text(json.dumps(
+        {"id": "acme.weather", "name": "Weather", "description": "Rain radar in the bar"}))
+    (p.plugins_dir / "acme.orphan").mkdir()  # a directory with no record
+    p.installed_file.parent.mkdir(parents=True, exist_ok=True)
+    p.installed_file.write_text(json.dumps({"acme.weather": {}, "acme.ghost": {}}))  # a record with no directory
+    assert world.installer.removable() == [
+        Installed("acme.ghost", "acme.ghost", ""),
+        Installed("acme.orphan", "acme.orphan", ""),
+        Installed("acme.weather", "Weather", "Rain radar in the bar"),
+    ]
+
+
+def test_removable_survives_a_broken_manifest(world):
+    (world.paths.plugins_dir / "acme.weather").mkdir(parents=True)
+    (world.paths.plugins_dir / "acme.weather" / "manifest.json").write_text("{nope")
+    assert world.installer.removable() == [Installed("acme.weather", "acme.weather", "")]
+
+
+def test_removable_with_nothing_installed(world):
+    assert world.installer.removable() == []
+
+
+INSTALLED = [
+    Installed("acme.agenda", "Agenda", "Upcoming events from your calendar"),
+    Installed("eduardodallecort.weather-radar", "Weather Radar", "Rain radar and forecast"),
+    Installed("io.github.sspaeti.timezones", "Timezones", "World clock bar pill with an hour-grid popup"),
+    Installed("tmn73.calendar", "Calendar", "Your calendar in the bar"),
+]
+
+
+@pytest.mark.parametrize("query, want", [
+    ("timezones", ["io.github.sspaeti.timezones"]),  # name
+    ("sspaeti", ["io.github.sspaeti.timezones"]),  # id
+    ("clock", ["io.github.sspaeti.timezones"]),  # purpose, from the description
+    ("WEATHER", ["eduardodallecort.weather-radar"]),  # any case
+    ("world clock", ["io.github.sspaeti.timezones"]),  # every word, anywhere
+    ("world calendar", []),  # ...in the same plugin
+    ("calendar", ["tmn73.calendar", "acme.agenda"]),  # id/name hits before description-only ones
+    ("calender", ["tmn73.calendar", "acme.agenda"]),  # a typo
+    ("wether radr", ["eduardodallecort.weather-radar"]),  # typos in every word
+    ("wether-radr", ["eduardodallecort.weather-radar"]),  # ...joined
+    ("zzz", []),
+    ("!!!", []),
+])
+def test_search_installed(query, want):
+    assert [p.id for p in search_installed(INSTALLED, query)] == want

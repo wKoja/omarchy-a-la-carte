@@ -31,6 +31,7 @@ class FakeInstaller:
     def __init__(self):
         self.calls = []
         self.rows = []
+        self.plugins = []
 
     def install_plugin(self, entry, opts):
         self.calls.append(("install", entry.id, opts))
@@ -40,6 +41,9 @@ class FakeInstaller:
 
     def installed(self):
         return self.rows
+
+    def removable(self):
+        return self.plugins
 
 
 @pytest.fixture
@@ -92,8 +96,22 @@ def test_install_placements_are_exclusive(app, fake):
 
 
 def test_remove(app, fake):
+    fake.plugins = PLUGINS
     assert main(["remove", "acme.weather"], app=app) == 0
     assert fake.calls == [("remove", "acme.weather")]
+
+
+def test_remove_by_purpose_with_yes(app, fake):
+    fake.plugins = PLUGINS
+    assert main(["remove", "forecast", "-y"], app=app) == 0
+    assert fake.calls == [("remove", "acme.weather")]
+
+
+def test_remove_by_purpose_off_a_tty_needs_yes(app, fake, capsys):
+    fake.plugins = PLUGINS
+    assert main(["remove", "forecast"], app=app) == 1
+    assert fake.calls == []
+    assert "acme.weather" in capsys.readouterr().err
 
 
 def test_list(app, fake, capsys):
@@ -345,3 +363,82 @@ def test_list_works_where_no_desktop_is_detected(tmp_path):
     app.host = SimpleNamespace(active=lambda: False)  # no systemctl; the real Installer lists
     assert main(["list"], app=app) == 0
     assert "no plugins installed" in out.getvalue()
+
+
+from oalc.installer import Installed
+from oalc.cli import resolve_installed
+
+PLUGINS = [
+    Installed("acme.weather", "Weather", "Forecast in the bar"),
+    Installed("bob.clock", "Clock", "Big clock"),
+    Installed("bob.overview", "Overview", "Workspace overview"),
+]
+
+
+def no_prompt(text):
+    raise AssertionError(f"unexpected prompt: {text}")
+
+
+def answers(*replies):
+    shown = []
+    queue = list(replies)
+
+    def prompt(text):
+        shown.append(text)
+        return queue.pop(0)
+    prompt.shown = shown
+    return prompt
+
+
+def test_resolve_installed_exact_id_needs_no_confirmation(app):
+    assert resolve_installed(PLUGINS, "bob.clock", interactive=True, yes=False, out=app.out, prompt=no_prompt) == "bob.clock"
+
+
+def test_resolve_installed_single_match_asks_first(app):
+    out = io.StringIO()
+    prompt = answers("y")
+    assert resolve_installed(PLUGINS, "forecast", interactive=True, yes=False, out=out, prompt=prompt) == "acme.weather"
+    assert "acme.weather" in out.getvalue() and "Forecast in the bar" in out.getvalue()
+    assert len(prompt.shown) == 1 and "acme.weather" in prompt.shown[0]
+
+
+@pytest.mark.parametrize("reply", ["", "n", "no", "q"])
+def test_resolve_installed_single_match_declined(app, reply):
+    with pytest.raises(CatalogError, match="cancelled"):
+        resolve_installed(PLUGINS, "forecast", interactive=True, yes=False, out=io.StringIO(), prompt=answers(reply))
+
+
+def test_resolve_installed_single_match_eof_cancels(app):
+    def eof(text):
+        raise EOFError
+
+    with pytest.raises(CatalogError, match="cancelled"):
+        resolve_installed(PLUGINS, "forecast", interactive=True, yes=False, out=io.StringIO(), prompt=eof)
+
+
+def test_resolve_installed_single_match_with_yes(app):
+    assert resolve_installed(PLUGINS, "forecast", interactive=False, yes=True, out=io.StringIO(),
+                             prompt=no_prompt) == "acme.weather"
+
+
+def test_resolve_installed_single_match_off_a_tty_without_yes(app):
+    with pytest.raises(CatalogError, match="acme.weather.*-y"):
+        resolve_installed(PLUGINS, "forecast", interactive=False, yes=False, out=io.StringIO(), prompt=no_prompt)
+
+
+def test_resolve_installed_many_matches_pick_one(app):
+    out = io.StringIO()
+    picked = resolve_installed(PLUGINS, "bob", interactive=True, yes=False, out=out, prompt=answers("2"))
+    assert picked == "bob.overview"
+    assert "bob.clock" in out.getvalue() and "bob.overview" in out.getvalue() and "acme.weather" not in out.getvalue()
+
+
+@pytest.mark.parametrize("interactive, yes", [(False, False), (False, True), (True, True)])
+def test_resolve_installed_many_matches_without_a_picker_lists_them(app, interactive, yes):
+    with pytest.raises(CatalogError, match="bob.clock.*bob.overview"):
+        resolve_installed(PLUGINS, "bob", interactive=interactive, yes=yes, out=io.StringIO(), prompt=no_prompt)
+
+
+def test_resolve_installed_no_match(app):
+    with pytest.raises(CatalogError, match="no installed plugin matches 'zzz'"):
+        resolve_installed(PLUGINS, "zzz", interactive=True, yes=False, out=io.StringIO(), prompt=no_prompt)

@@ -1,7 +1,7 @@
 import argparse
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TextIO
@@ -14,7 +14,7 @@ from oalc.desktop import Desktop, DesktopError, LazyDesktop, detect, remember, r
 from oalc.fetch import FetchError
 from oalc.host import Host, HostError
 from oalc.hyprland import HyprlandDesktop
-from oalc.installer import InstallError, Installer, InstallOptions, report_lines
+from oalc.installer import Installed, InstallError, Installer, InstallOptions, report_lines, search_installed
 from oalc.layout import LayoutError
 from oalc.manifest import ManifestError
 from oalc.paths import Install, Paths
@@ -116,11 +116,19 @@ def lookup(paths: Paths, plugin_id: str) -> Entry:
     return entry
 
 
-def _pick(hits: list[Entry], out: TextIO, prompt) -> Entry:
+def _entry_line(e: Entry) -> str:
+    mark = "✓" if e.verified else " "
+    return f"{mark} {e.id:40} {e.kind:12} ★{e.stars:<5} {e.description[:50]}"
+
+
+def _installed_line(p: Installed) -> str:
+    return f"{p.id:40} {(p.description or p.name)[:60]}"
+
+
+def _pick[T](hits: list[T], line: Callable[[T], str], out: TextIO, prompt) -> T:
     shown = hits[:PICKER_LIMIT]
-    for i, e in enumerate(shown, 1):
-        mark = "✓" if e.verified else " "
-        print(f"  {i:2} {mark} {e.id:40} {e.kind:12} ★{e.stars:<5} {e.description[:50]}", file=out)
+    for i, hit in enumerate(shown, 1):
+        print(f"  {i:2} {line(hit)}", file=out)
     if len(hits) > PICKER_LIMIT:
         print(f"  … {len(hits) - PICKER_LIMIT} more; refine your query", file=out)
     while True:
@@ -149,13 +157,42 @@ def resolve(catalog: Catalog, query: str, *, interactive: bool, out: TextIO | No
         return hits[0]
     if not interactive:
         raise CatalogError(f"'{query}' matches {len(hits)} plugins; pass an exact id or run without -y")
-    return _pick(hits, out, prompt)
+    return _pick(hits, _entry_line, out, prompt)
 
 
 def resolve_arg(app: App, args) -> Entry:
     """Resolve the command's plugin argument; a picker is offered only on a TTY."""
     interactive = sys.stdin.isatty() and not getattr(args, "yes", False)
     return resolve(Catalog.load(app.paths.catalog_file), args.id, interactive=interactive, out=app.out)
+
+
+def resolve_installed(plugins: list[Installed], query: str, *, interactive: bool, yes: bool, out: TextIO,
+                      prompt=input) -> str:
+    """Turn `oalc remove`'s argument into an installed plugin's id: exact id, else
+    search. A search hit is confirmed (several are picked from) unless -y."""
+    if any(p.id == query for p in plugins):
+        return query
+    hits = search_installed(plugins, query)
+    if not hits:
+        raise CatalogError(f"no installed plugin matches '{query}' (see 'oalc list')")
+    if len(hits) > 1:
+        if yes or not interactive:
+            hint = "pass an exact id" + (" or run without -y" if interactive else "")
+            raise CatalogError(f"'{query}' matches {len(hits)} installed plugins: {', '.join(p.id for p in hits)}; {hint}")
+        return _pick(hits, _installed_line, out, prompt).id
+    hit = hits[0]
+    if yes:
+        return hit.id
+    if not interactive:
+        raise CatalogError(f"'{query}' matches {hit.id}; pass its exact id, or -y to remove it")
+    print(f"  {_installed_line(hit)}", file=out)
+    try:
+        reply = prompt(f"==> remove {hit.id}? [y/N] ")
+    except EOFError:
+        reply = ""
+    if reply.strip().lower() not in ("y", "yes"):
+        raise CatalogError("cancelled")
+    return hit.id
 
 
 def placement_from(args) -> Placement | None:
@@ -219,7 +256,9 @@ def cmd_install(args, app: App) -> int:
 
 
 def cmd_remove(args, app: App) -> int:
-    app.installer.remove_plugin(args.id)
+    plugin_id = resolve_installed(app.installer.removable(), args.id, interactive=sys.stdin.isatty(), yes=args.yes,
+                                  out=app.out)
+    app.installer.remove_plugin(plugin_id)
     return 0
 
 
@@ -343,7 +382,8 @@ def build_parser() -> argparse.ArgumentParser:
     ins.set_defaults(func=cmd_install)
 
     rm = sub.add_parser("remove", help="uninstall a plugin and undo its Waybar edits")
-    rm.add_argument("id")
+    rm.add_argument("id", help="a plugin id, or words to search installed plugins for")
+    rm.add_argument("-y", "--yes", action="store_true", help="don't ask before removing a plugin found by search")
     rm.set_defaults(func=cmd_remove)
 
     sub.add_parser("list", help="installed plugins").set_defaults(func=cmd_list)
