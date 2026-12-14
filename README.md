@@ -18,7 +18,8 @@ oalc works out which desktop it's on by itself.
     your fonts and CSS.
   - **Pixel route:** a `cffi/oalc-<name>` module (`oalc_waybar.so`) showing frames the
     host renders.
-  Clicks go back to the widget, and its panel opens under the module you clicked.
+  Clicks go back to the widget, and its panel opens under the module you clicked (or
+  centered under the bar, for plugins whose panel asks for that).
 - **Omarchy commands** that plugins call (`omarchy-notification-send`,
   `omarchy-launch-terminal`, …) are stand-in scripts on the host's `PATH`. Commands oalc
   doesn't provide notify you once and fail.
@@ -26,12 +27,18 @@ oalc works out which desktop it's on by itself.
 ## Install
 
 Needs: Hyprland, Waybar ≥ 0.15, `quickshell`, `python`, `git`, `jq`, `curl`, `libnotify`,
-`gtk3`.
+`gtk3`. Building also needs `gcc`, `make` and `pkgconf`.
+
+oalc isn't on the AUR yet. Install it from this repo:
 
 ```sh
-make install PREFIX=~/.local       # or: cd packaging && makepkg -si
+git clone https://github.com/wKoja/omarchy-a-la-carte
+cd omarchy-a-la-carte
+make install                       # into ~/.local; or, as a pacman package: cd packaging && makepkg -si
 oalc catalog update
 ```
+
+The build fetches Omarchy's shell at the commit pinned in `host/UPSTREAM`.
 
 ## Use
 
@@ -45,7 +52,7 @@ oalc update [<id>]                                 # shows the diff before updat
 oalc remove <id>                                   # undoes the Waybar edits exactly
 oalc remove clock                                  # or search what's installed: asks first, -y skips
 oalc open <id>                                     # summon a panel/overlay (for keybinds)
-oalc host start|stop|restart|status
+oalc host start|stop|restart|status|enable|disable
 ```
 
 oalc edits your Waybar config with minimal text changes, and leaves comments and
@@ -59,8 +66,9 @@ hidden bar sits on the same edge as Waybar (top or bottom). Settings live in
 `~/.config/oalc/oalc.toml` (`[waybar] height`, `[bridge] frame-ms`,
 `[terminal] command`).
 
-oalc doesn't start the host at login. To do that, run
-`systemctl --user enable oalc-host.service`.
+Installing a plugin enables `oalc-host.service`, so the host starts with your graphical
+session and comes back if something stops the session's services. `oalc host disable`
+turns that off.
 
 ## Safety
 
